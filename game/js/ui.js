@@ -28,6 +28,20 @@ function moodIcon(v) {
 function avatarHTML(d, big = false) {
   return `<span class="dw-avatar${big ? ' big' : ''}">${dwellerSVG(d)}</span>`;
 }
+function bestRoomFor(s, d) {
+  let best = null;
+  let bestScore = -1;
+  for (const r of s.rooms) {
+    if (!r.built) continue;
+    const def = ROOMS[r.type];
+    if (!def.produces && r.type !== 'gym') continue;
+    const free = workersFor(r.level) - r.workers.length;
+    const score = statOf(d, def.stat) * 10 + (free > 0 || d.room === r.id ? 12 : 0) + r.level * 2 - (r.incident ? 6 : 0);
+    if (score > bestScore) { bestScore = score; best = r; }
+  }
+  return best;
+}
+
 function jobOf(d, s) {
   if (d.state === 'dead') return 'متوفّى';
   if (d.state === 'exploring') return 'في الخارج';
@@ -62,7 +76,11 @@ export class UI {
   bind() {
     document.addEventListener('click', (e) => this.onClick(e));
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { this.closeModal(); this.closeSheet(); }
+      if (e.key === 'Escape') { this.closeModal(); this.closeSheet(); return; }
+      if (this.modalOpen || this.open) return;
+      if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); this.doCollectAll(); return; }
+      const map = { '1': 'build', '2': 'dwellers', '3': 'explore', '4': 'quests', '5': 'settings' };
+      if (map[e.key]) { e.preventDefault(); this.navAction(map[e.key]); }
     });
     this.refs.nav.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-nav]');
@@ -110,6 +128,12 @@ export class UI {
     this.sheetLayer.hidden = true;
     document.getElementById('sheetBody').innerHTML = '';
     this.setBuildMode(false);
+    this.refs.nav.querySelectorAll('[data-nav]').forEach((b) => b.classList.remove('active'));
+  }
+
+  haptic(ms = 12) {
+    if (this.g.s.settings && this.g.s.settings.haptics === false) return;
+    try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* ignore */ }
   }
 
   /* ============================ النوافذ ============================ */
@@ -179,6 +203,7 @@ export class UI {
   setBuildMode(on) {
     const s = this.g.s;
     const already = this.r.buildMode;
+    if (!on) this.buildSlot = null;
     this.r.buildModeOn(on);
     this.refs.buildBanner.hidden = !on;
     this.refs.nav.querySelector('[data-nav="build"]').classList.toggle('active', on);
@@ -188,6 +213,8 @@ export class UI {
   /* ============================ التنقّل ============================ */
   navAction(nav) {
     audio.play('tap');
+    this.haptic(6);
+    if (nav !== 'build') this.setBuildMode(false);
     this.refs.nav.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === nav));
     switch (nav) {
       case 'build':
@@ -280,11 +307,37 @@ export class UI {
     this.openSheet('room', ROOMS[r.type].name, render(), render);
   }
 
+  buildRoomSheetHTML(r) {
+    const def = ROOMS[r.type];
+    const total = r.build ? r.build.total : 1;
+    const remain = r.build ? r.build.remain : 0;
+    const p = Math.max(0, Math.min(100, 100 - (remain / total) * 100));
+    const cost = Math.max(8, Math.ceil(remain * 1.4));
+    return `
+      <div class="room-hero">
+        <div class="hero-bg" style="filter:blur(14px) brightness(.4)">${roomArtSVG(r.type, 1)}</div>
+        <div class="hero-fg"><div class="build-art">${icon('hammer')}</div></div>
+        <div class="hero-fade"></div>
+        <div class="hero-title"><h3>${def.name}</h3><span class="pill amber">قيد الإنشاء</span></div>
+      </div>
+      <div class="card">
+        <div class="row between" style="margin-bottom:6px"><span class="small">التقدّم</span><b class="gold">${Math.round(p)}%</b></div>
+        <div class="bar amber"><i style="width:${p}%"></i></div>
+        <div class="kv" style="margin-top:10px"><span>الوقت المتبقي</span><b>${Math.ceil(remain)} ث</b></div>
+        <div class="kv"><span>التكلفة المدفوعة</span><b>${fmt(def.cost)} كابس</b></div>
+        <button class="btn btn-primary btn-block" style="margin-top:10px" data-act="rush-build" data-room="${r.id}" ${this.g.s.caps < cost ? 'disabled' : ''}>
+          ${icon('bolt')} إكمال فوري · ${fmt(cost)} كابس
+        </button>
+        <p class="tiny muted" style="margin-top:8px;line-height:1.7">يمكنك الاستمرار في لعبك — سيصل إشعار عند اكتمال البناء.</p>
+      </div>`;
+  }
+
   roomSheetHTML(roomId) {
     const s = this.g.s;
     const r = getRoom(s, roomId);
     if (!r) return '<div class="empty-note">الغرفة غير موجودة</div>';
     const def = ROOMS[r.type];
+    if (!r.built) return this.buildRoomSheetHTML(r);
     const cyc = cycleFor(r.type, r.level);
     const batch = roomBatch(s, r);
     const perMin = def.produces && batch ? batch * (60 / cyc) : 0;
@@ -325,8 +378,12 @@ export class UI {
         <div class="hero-fade"></div>
         <div class="hero-title"><h3>${def.name}</h3>${pips(r.level, def.maxLevel)}<span class="spacer"></span><span class="pill amber">${icon('people')} ${ws.length}/${maxW}</span></div>
       </div>
-      <div class="row gap" style="gap:6px;margin-bottom:8px">
-        ${r.incident ? `<span class="pill bad">${icon('flame')} حادث جارٍ</span>` : ''}
+      ${r.incident ? `<div class="alert-card">
+        <span class="ac-ico">${icon('flame')}</span>
+        <div class="ac-main"><b>حادث داخل الغرفة</b><span>العمال يقاتلون — اضغط للمساعدة أو أرسل عمالًا</span></div>
+        <button class="btn btn-danger btn-sm" data-act="assist-room" data-room="${r.id}">مساعدة</button>
+      </div>` : ''}
+      <div class="status-row-pills">
         ${r.upgrading ? `<span class="pill amber">${icon('upgrade')} تطوير ${Math.ceil(r.upgrading.remain)} ث</span>` : ''}
         ${r.ready > 0 ? `<span class="pill good">${icon('hand')} ${r.ready} دفعة جاهزة</span>` : ''}
       </div>
@@ -356,15 +413,16 @@ export class UI {
             </div>
             <button class="x" type="button" data-act="unassign" data-dw="${d.id}" aria-label="إزالة">${icon('minus')}</button>
           </div>`).join('')}
-        ${Array.from({ length: Math.max(0, maxW - ws.length) }, () => `<div class="slot-line" data-act="add-worker" data-room="${r.id}">+ إضافة عامل</div>`).join('')}
+        ${maxW - ws.length > 0 ? `<div class="slot-line" data-act="add-worker" data-room="${r.id}">${icon('plus')} إضافة عامل · ${maxW - ws.length} ${maxW - ws.length === 1 ? 'فتحة' : 'فتحات'}</div>
+        <button class="btn btn-ghost btn-sm btn-block" style="margin-top:4px" data-act="auto-worker" data-room="${r.id}">${icon('star')} تعيين الأنسب تلقائيًا</button>` : `<p class="tiny muted center" style="margin-top:4px">الغرفة مكتملة العمال</p>`}
       </div>` : `<div class="card"><div class="card-head">${icon('info')}<h3>ملاحظة</h3></div><p class="small muted" style="line-height:1.7">${r.type === 'living' ? 'غرف السكن لا تحتاج عمالًا — وظّف سكانك في الغرف المنتجة وستزداد السعة تلقائيًا.' : 'المستودع لا يحتاج عمالًا — تزيد سعته تلقائيًا مع كل مستوى.'}</p></div>`}
 
       <div class="card">
         <div class="card-head">${icon('bolt')}<h3>إجراءات</h3></div>
-        <div class="row" style="gap:6px;flex-wrap:wrap">
-          ${r.ready > 0 ? `<button class="btn btn-primary btn-sm" data-act="collect" data-room="${r.id}">${icon('hand')} جمع (${r.ready})</button>` : ''}
-          ${def.produces ? `<button class="btn ${r.ready > 0 ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="rush-room" data-room="${r.id}" ${ws.length ? '' : 'disabled'}>${icon('bolt')} تسريع ${chance}%</button>` : ''}
-          ${r.level < def.maxLevel ? `<button class="btn btn-sm" data-act="upgrade" data-room="${r.id}" ${r.upgrading ? 'disabled' : ''}>${icon('upgrade')} تطوير · ${fmt(nextCost)}</button>` : '<span class="pill good">أعلى مستوى</span>'}
+        <div class="action-grid">
+          ${r.ready > 0 ? `<button class="btn btn-primary btn-sm ${r.incident ? 'span2' : ''}" data-act="collect" data-room="${r.id}">${icon('hand')} جمع (${r.ready})</button>` : ''}
+          ${def.produces ? `<button class="btn ${r.ready > 0 || r.incident ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="rush-room" data-room="${r.id}" ${ws.length && !r.incident ? '' : 'disabled'}>${icon('bolt')} تسريع ${chance}%</button>` : ''}
+          ${r.level < def.maxLevel ? `<button class="btn btn-sm" data-act="upgrade" data-room="${r.id}" ${r.upgrading ? 'disabled' : ''}>${icon('upgrade')} تطوير · ${fmt(nextCost)}</button>` : '<span class="pill good" style="justify-content:center">أعلى مستوى</span>'}
           <button class="btn btn-danger btn-sm" data-act="demolish" data-room="${r.id}">${icon('trash')} هدم</button>
         </div>
         ${def.produces ? `<p class="tiny muted" style="margin-top:7px">التسريع يكمل دورة فورًا. الفشل يسبّب حريقًا. فرص النجاح تنخفض مع كل محاولة فاشلة وتعود عند الجمع.</p>` : ''}
@@ -426,6 +484,8 @@ export class UI {
     const dead = d.state === 'dead';
     const exploring = d.state === 'exploring';
     const reviveCost = 140 + d.level * 45;
+    const best = dead || exploring ? null : bestRoomFor(s, d);
+    const bestName = best ? ROOMS[best.type].name : '';
 
     return `
       <div class="center" style="margin-top:4px">
@@ -437,6 +497,12 @@ export class UI {
           ${d.state === 'dead' ? `<span class="pill bad">${icon('skull')} متوفّى</span>` : ''}
         </div>
       </div>
+
+      ${best && d.room !== best.id ? `<div class="hint-card" style="margin-top:10px" data-act="auto-assign" data-dw="${d.id}">
+        <span class="hc-ico">${icon('star')}</span>
+        <div class="hc-main"><b>الأنسب له: ${bestName}</b><span>${SPECIAL_MAP[ROOMS[best.type].stat].name} ${statOf(d, ROOMS[best.type].stat)} · اضغط للتعيين فورًا</span></div>
+        <span class="pill amber">${icon('bolt')}</span>
+      </div>` : ''}
 
       <div class="card" style="margin-top:10px">
         <div class="row between tiny muted" style="margin-bottom:3px"><span>الخبرة</span><span class="tnum num">${d.xp} / ${need}</span></div>
@@ -474,13 +540,14 @@ export class UI {
         </div>
       </div>
 
-      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">
+      <div class="action-grid" style="margin-bottom:6px">
         <button class="btn btn-sm" type="button" data-act="stim" data-dw="${d.id}" ${s.stims <= 0 || dead ? 'disabled' : ''}>${icon('stim')} حقنة (${s.stims})</button>
         <button class="btn btn-sm" type="button" data-act="rad" data-dw="${d.id}" ${s.rads <= 0 || dead ? 'disabled' : ''}>${icon('rad')} مضاد إشعاع (${s.rads})</button>
         ${dead ? `<button class="btn btn-primary btn-sm" type="button" data-act="revive" data-dw="${d.id}">${icon('heart')} إحياء · ${fmt(reviveCost)}</button>`
     : `<button class="btn btn-sm" type="button" data-act="assign-pick" data-dw="${d.id}">${icon('bed')} ${room ? 'تغيير المهمة' : 'تعيين في غرفة'}</button>`}
         ${!dead && !exploring ? `<button class="btn btn-sm" type="button" data-act="send-pick" data-dw="${d.id}">${icon('compass')} إرسال للخارج</button>` : ''}
       </div>
+
       ${exploring ? `<div class="card tight"><div class="row between small"><span>في ${d.exp.zoneName}</span><span class="tnum">${fmtTime(d.exp.left)}</span></div><div class="bar" style="margin-top:5px"><i style="width:${Math.min(100, ((d.exp.total - d.exp.left) / d.exp.total) * 100)}%"></i></div></div>` : ''}
       ${dead ? `<p class="tiny muted center">الإحياء يعيد الساكن للخدمة بنصف صحته.</p>` : ''}`;
   }
@@ -572,7 +639,84 @@ export class UI {
   }
 
   /* ============================ الاستكشاف ============================ */
+  openDashboard() {
+    const render = () => this.dashboardHTML();
+    this.openSheet('dashboard', 'لوحة القيادة', render(), render);
+  }
+
+  dashboardHTML() {
+    const s = this.g.s;
+    const r = rates(s).net;
+    const rooms = s.rooms;
+    const idle = s.dwellers.filter((d) => d.state === 'idle');
+    const hurt = s.dwellers.filter((d) => d.state !== 'dead' && d.hp < d.maxHp * 0.65);
+    const incidents = rooms.filter((x) => x.incident);
+    const noStaff = rooms.filter((x) => ROOMS[x.type].produces && x.workers.length === 0);
+    const building = rooms.filter((x) => x.building).length;
+    const scores = {
+      power: Math.min(1, s.res.power / Math.max(1, resCap(s, 'power'))),
+      food: Math.min(1, s.res.food / Math.max(1, resCap(s, 'food'))),
+      water: Math.min(1, s.res.water / Math.max(1, resCap(s, 'water'))),
+    };
+    const resAvg = (scores.power + scores.food + scores.water) / 3;
+    let score = Math.round(resAvg * 42 + (s.happiness / 100) * 28 + (s.dwellers.length && !idle.length ? 18 : Math.max(0, 18 - idle.length * 5)) + 12);
+    score -= incidents.length * 14 + noStaff.length * 6 + hurt.length * 4;
+    if (s.raid) score -= 12;
+    score = Math.max(6, Math.min(100, score));
+    const mood = score >= 85 ? 'القلعة مزدهرة' : score >= 65 ? 'القلعة مستقرة' : score >= 40 ? 'تحتاج بعض الاهتمام' : 'القلعة في خطر';
+    const alerts = [];
+    if (incidents.length) alerts.push({ ico: 'flame', hot: true, txt: `${arCount(incidents.length, 'حادث واحد', 'حادثان', 'حوادث', 'حادثًا')} داخل القلعة`, act: 'go-incident' });
+    if (noStaff.length) alerts.push({ ico: 'people', hot: false, txt: `${arCount(noStaff.length, 'غرفة بلا عمّال', 'غرفتان بلا عمّال', 'غرف بلا عمّال', 'غرفة بلا عمّال')}`, act: 'open-dwellers' });
+    if (idle.length) alerts.push({ ico: 'hand', hot: false, txt: `${arCount(idle.length, 'ساكن عاطل', 'ساكنان عاطلان', 'سكان عاطلون', 'ساكنًا عاطلًا')} بلا عمل — عيّنهم ليزيد الإنتاج`, act: 'auto-assign-all' });
+    if (hurt.length) alerts.push({ ico: 'heart', hot: false, txt: `${arCount(hurt.length, 'مصاب يحتاج علاجًا', 'مصابان يحتاجان علاجًا', 'مصابون يحتاجون علاجًا', 'مصابًا يحتاج علاجًا')}`, act: 'open-dwellers' });
+    if (s.stims + s.rads === 0) alerts.push({ ico: 'stim', hot: false, txt: 'لا توجد حقن ولا مضادات إشعاع', act: 'open-items' });
+    if (r.power < 0.5) alerts.push({ ico: 'bolt', hot: true, txt: 'الطاقة على وشك النفاد — عيّن عمالًا في المولّد', act: 'open-dwellers' });
+    if (r.food < 0.5) alerts.push({ ico: 'pot', hot: true, txt: 'الطعام على وشك النفاد — عزّز المطبخ', act: 'open-dwellers' });
+    if (r.water < 0.5) alerts.push({ ico: 'drop', hot: true, txt: 'الماء على وشك النفاد — عزّز المضخة', act: 'open-dwellers' });
+    if (!alerts.length) alerts.push({ ico: 'check', hot: false, ok: true, txt: 'لا شيء يحتاج تدخّلك الآن — استمر في التوسّع', act: 'build' });
+    const row = (k, label, ico) => `
+      <div class="dash-row">
+        <span class="dr-ico">${icon(ico)}</span>
+        <div class="dr-main"><b>${label}</b><span class="bar"><i style="width:${Math.round(scores[k] * 100)}%;background:${scores[k] < .2 ? 'var(--red)' : scores[k] < .5 ? 'var(--amber)' : 'var(--green)'}"></i></span></div>
+        <span class="dr-val num ${r[k] < 0 ? 'red' : 'green'}">${r[k] > 0 ? '+' : ''}${r[k].toFixed(1)}<em>/د</em></span>
+      </div>`;
+    return `
+      <div class="dash-score ${score >= 65 ? 'good' : score >= 40 ? 'mid' : 'bad'}">
+        <div class="ds-ring" style="--p:${score}"><span class="num">${score}</span></div>
+        <div class="ds-main"><b>${mood}</b><span>${arCount(s.dwellers.length, 'ساكن واحد', 'ساكنان', 'سكان', 'ساكنًا')} · الرضا ${Math.round(s.happiness)}% · ${arCount(s.floors, 'طابق واحد', 'طابقان', 'طوابق', 'طابقًا')}</span></div>
+      </div>
+
+      <div class="card" style="margin-top:10px">
+        <div class="card-head">${icon('bolt')}<h3>ما يحتاج انتباهك</h3></div>
+        <div class="alert-list">
+          ${alerts.slice(0, 5).map((a) => `<button class="alert-row ${a.hot ? 'hot' : ''} ${a.ok ? 'ok' : ''}" type="button" data-act="${a.act}" ${a.go ? `data-go="${a.go}"` : ''}>
+            <span class="ar-ico">${icon(a.ico)}</span><span class="ar-txt">${a.txt}</span><span class="ar-go">${icon('chevronLeft')}</span>
+          </button>`).join('')}
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:10px">
+        <div class="card-head">${icon('drop')}<h3>الموارد والإنتاج</h3></div>
+        ${row('power', 'الطاقة', 'bolt')}
+        ${row('food', 'الطعام', 'pot')}
+        ${row('water', 'الماء', 'drop')}
+        <div class="dash-foot">
+          <span>${icon('caps')} <b class="num">${fmt(s.caps)}</b> كابس</span>
+          <span>${icon('hammer')} ${arCount(building, 'غرفة قيد الإنشاء', 'غرفتان قيد الإنشاء', 'غرف قيد الإنشاء', 'غرفة قيد الإنشاء')}</span>
+        </div>
+      </div>
+
+      <div class="action-grid" style="margin-top:10px">
+        <button class="btn btn-sm" type="button" data-act="collect">${icon('caps')} جمع الكل (${this.g.readyCount()})</button>
+        <button class="btn btn-sm" type="button" data-act="open-build">${icon('hammer')} بناء غرفة</button>
+        <button class="btn btn-sm" type="button" data-act="open-dwellers">${icon('people')} السكان</button>
+        <button class="btn btn-sm" type="button" data-act="explore">${icon('compass')} الخارج</button>
+      </div>
+      <p class="tiny muted center" style="margin-top:8px">اضغط شعار القلعة في الأعلى لفتح هذه اللوحة في أي وقت</p>`;
+  }
+
   openExplore() {
+    this.pendingResults = this.g.takeExpResults ? this.g.takeExpResults() : [];
     const render = () => this.exploreHTML();
     this.openSheet('explore', 'الخارج', render(), render);
   }
@@ -581,7 +725,13 @@ export class UI {
     const s = this.g.s;
     const explorers = s.dwellers.filter((d) => d.state === 'exploring');
     const available = s.dwellers.filter((d) => d.state !== 'dead' && d.state !== 'exploring');
+    const pending = this.pendingResults || [];
     return `
+      ${pending.length ? `<div class="card" style="border-color:rgba(240,182,74,.3)">
+        <div class="card-head">${icon('check')}<h3>عادوا مؤخرًا</h3></div>
+        ${pending.slice(-4).reverse().map((r) => `
+          <div class="kv"><span>${esc(r.dweller)} · ${r.zone}</span><b class="${r.dead ? 'red' : 'green'}">${r.dead ? 'فُقد' : `+${fmt(r.caps)} كابس${r.item ? ' · عتاد' : ''}`}</b></div>`).join('')}
+      </div>` : ''}
       <div class="card tight">
         <div class="row between small"><span class="muted">${icon('compass')} أرسل سكانك للبحث عن عتاد وكابسات</span><span class="pill amber">${explorers.length} في الخارج</span></div>
       </div>
@@ -793,6 +943,14 @@ export class UI {
           <span class="small">المؤثرات الصوتية</span>
           <button class="btn btn-sm ${s.settings.sound ? '' : 'btn-ghost'}" data-act="toggle-sound">${icon(s.settings.sound ? 'sound' : 'mute')} ${s.settings.sound ? 'مفعّلة' : 'مكتومة'}</button>
         </div>
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+          <span class="small">التحصيل التلقائي<em class="tiny muted" style="display:block;font-style:normal">يجمع الإنتاج فور جهوزه</em></span>
+          <button class="btn btn-sm ${s.settings.autoCollect ? '' : 'btn-ghost'}" data-act="toggle-auto">${icon(s.settings.autoCollect ? 'check' : 'hand')} ${s.settings.autoCollect ? 'مفعّل' : 'يدوي'}</button>
+        </div>
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+          <span class="small">الاهتزاز</span>
+          <button class="btn btn-sm ${s.settings.haptics !== false ? '' : 'btn-ghost'}" data-act="toggle-haptics">${icon(s.settings.haptics !== false ? 'check' : 'mute')} ${s.settings.haptics !== false ? 'مفعّل' : 'مغلق'}</button>
+        </div>
         <div class="kv"><span>حجم المأوى</span><b>${arCount(s.floors, 'طابق واحد', 'طابقان', 'طوابق', 'طابقًا')} · ${arCount(s.rooms.filter((r) => r.built).length, 'غرفة واحدة', 'غرفتان', 'غرف', 'غرفة')}</b></div>
         <div class="kv"><span>وقت اللعب</span><b>${fmtTime(s.t)}</b></div>
         <div class="kv"><span>آخر حفظ</span><b>${(() => { const dt = new Date(s.lastSave || Date.now()); const h24 = dt.getHours(); const h12 = h24 % 12 || 12; return `<span class="num">${h12}:${String(dt.getMinutes()).padStart(2, '0')}</span> ${h24 < 12 ? 'ص' : 'م'}`; })()}</b></div>
@@ -842,6 +1000,7 @@ export class UI {
         case 'rushFail': audio.play('fire'); this.r.pulseRoom(e.roomId); this.toast('فشل التسريع — اندلع حريق!', 'bad', 'flame'); break;
         case 'incident': {
           audio.play('alarm');
+          this.haptic(60);
           this.r.pulseRoom(e.roomId);
           const room = getRoom(s, e.roomId);
           const def = INCIDENTS_LABEL[e.kind] || 'حادث';
@@ -851,6 +1010,7 @@ export class UI {
         case 'resolved': audio.play('claim'); this.toast('تم إخماد الحادث', 'good', 'check'); break;
         case 'raidStart':
           audio.play('raid');
+          this.haptic([30, 60, 30]);
           this.openRaid();
           break;
         case 'raidWin':
@@ -880,6 +1040,7 @@ export class UI {
           break;
         case 'death':
           audio.play('death');
+          this.haptic(80);
           this.toast('فقدنا أحد السكان…', 'bad', 'skull', 3400);
           break;
         case 'levelup': audio.play('levelup'); {
@@ -1037,6 +1198,10 @@ export class UI {
 
   /* ============================ تقرير الغياب ============================ */
   showOfflineReport(rep) {
+    const results = this.g.takeExpResults ? this.g.takeExpResults() : [];
+    const retCaps = results.reduce((a, r) => a + (r.caps || 0), 0);
+    const lost = results.filter((r) => r.dead).length;
+    if (retCaps) rep = { ...rep, caps: (rep.caps || 0) + retCaps };
     const h = Math.floor(rep.seconds / 3600);
     const m = Math.floor((rep.seconds % 3600) / 60);
     const list = [
@@ -1057,7 +1222,7 @@ export class UI {
       <div class="card" style="margin-top:10px">
         ${list.length ? list.map(([ico, v, l]) => `<div class="kv">${icon(ico)}<span style="flex:1;margin-inline-start:6px">${l}</span><b class="green">+${fmt(v)}</b></div>`).join('') : '<p class="small muted center">لم يُجمع شيء — الغرف تحتاج عمالًا.</p>'}
         ${rep.levels ? `<div class="kv">${icon('star')}<span style="flex:1;margin-inline-start:6px">مستويات مكتسبة</span><b class="green">+${rep.levels}</b></div>` : ''}
-        ${rep.returned ? `<div class="kv">${icon('compass')}<span style="flex:1;margin-inline-start:6px">مستكشفون عادوا</span><b>${rep.returned}</b></div>` : ''}
+        ${rep.returned ? `<div class="kv">${icon('compass')}<span style="flex:1;margin-inline-start:6px">مستكشفون عادوا</span><b>${rep.returned}${lost ? ` <span class="red">(${lost} فُقد)</span>` : ''}</b></div>` : ''}
       </div>
       <p class="tiny muted center">أقصى فترة تُحسب أثناء الغياب: 6 ساعات.</p>
       <button class="btn btn-primary btn-block" data-act="close-modal" style="margin-top:8px">متابعة</button>`;
@@ -1142,8 +1307,7 @@ export class UI {
       const actEl = e.target.closest('[data-act]');
       if (actEl) { this.action(actEl.dataset.act, actEl); return; }
       const roomId = roomEl.dataset.room;
-      const room = getRoom(this.g.s, roomId);
-      if (room && room.incident) { this.assist(roomId); return; }
+      if (e.target.closest('.room-incident')) { this.assist(roomId); return; }
       audio.play('tap');
       this.openRoom(roomId);
       return;
@@ -1180,7 +1344,13 @@ export class UI {
         this.confirmModal('حفر طابق جديد', `سيضيف الطابق ${s.floors + 1} بمساحة ثلاث غرف مقابل <b class="gold">${fmt(cost)}</b> كابس.`, 'ابدأ الحفر', () => {
           const r = g.buildFloor();
           if (!r.ok) this.toast(r.msg || 'تعذّر', 'bad');
-          else { audio.play('build'); this.closeModal(); this.r.scrollToFloor(s.floors - 1); }
+          else {
+            audio.play('build');
+            this.closeModal();
+            this.setBuildMode(true);
+            this.openBuildPicker(s.floors - 1, 0);
+            setTimeout(() => this.r.scrollToFloor(s.floors - 1), 120);
+          }
         });
         break;
       }
@@ -1219,7 +1389,54 @@ export class UI {
         }, true);
         break;
       }
-      case 'train': g.s.rooms.find((r) => r.id === d.room).train = d.stat; audio.play('tap'); this.refreshSheet(); break;
+      case 'train': {
+        const room = s.rooms.find((r) => r.id === d.room);
+        if (room) { room.train = d.stat; audio.play('tap'); this.refreshSheet(); }
+        break;
+      }
+      case 'auto-worker': {
+        const room = getRoom(s, d.room);
+        if (!room) break;
+        const def = ROOMS[room.type];
+        const cands = s.dwellers.filter((x) => x.state === 'idle' || (x.state === 'working' && x.room !== room.id));
+        cands.sort((a, b) => statOf(b, def.stat) - statOf(a, def.stat));
+        const best = cands[0];
+        if (!best) { this.toast('لا يوجد ساكن متاح', 'bad'); break; }
+        const res = g.assign(best.id, room.id);
+        if (!res.ok) this.toast(res.msg || 'تعذّر', 'bad');
+        else { audio.play('claim'); this.toast(`${best.name} انضم إلى ${def.name}`, 'good', 'people', 1900); this.refreshSheet(); }
+        break;
+      }
+      case 'auto-assign-all': {
+        let n = 0;
+        s.dwellers.filter((x) => x.state === 'idle' || x.state === 'hurt').forEach((dw) => {
+          const room = bestRoomFor(s, dw);
+          if (room && g.assign(dw.id, room.id).ok) n += 1;
+        });
+        if (!n) this.toast('لا توجد غرفة مناسبة الآن', 'bad');
+        else { audio.play('claim'); this.toast(`وُظّف ${arCount(n, 'ساكن واحد', 'ساكنان', 'سكان', 'ساكنًا')}`, 'good', 'check'); }
+        this.refreshModals();
+        break;
+      }
+      case 'go-incident': {
+        const room = s.rooms.find((x) => x.incident);
+        this.closeSheet();
+        if (room) { this.r.scrollToFloor(room.floor - 1); setTimeout(() => this.openRoom(room.id), 320); }
+        break;
+      }
+      case 'auto-assign': {
+        const dw = getDweller(s, d.dw);
+        if (!dw) break;
+        const room = bestRoomFor(s, dw);
+        if (!room) { this.toast('لا توجد غرفة مناسبة', 'bad'); break; }
+        const res = g.assign(dw.id, room.id);
+        if (!res.ok) this.toast(res.msg || 'تعذّر', 'bad');
+        else { audio.play('claim'); this.toast(`${dw.name} → ${ROOMS[room.type].name}`, 'good', 'check', 1700); this.refreshModals(); }
+        break;
+      }
+      case 'assist-room': this.assist(d.room); this.refreshSheet(); break;
+      case 'floor-prev': this.r.scrollByFloor(-1); break;
+      case 'floor-next': this.r.scrollByFloor(1); break;
       case 'unassign': g.unassign(d.dw); audio.play('tap'); this.refreshModals(); break;
       case 'add-worker': this.openWorkerPicker(d.room); break;
       case 'assign-room': {
@@ -1274,7 +1491,7 @@ export class UI {
       }
       case 'open-items': this.openItems(); break;
       case 'filter': this.dwellerFilter = d.filter; audio.play('tap'); this.refreshSheet(); break;
-      case 'open-lunchbox': this.openLunchbox(); break;
+      case 'open-lunchbox': this.openLunchbox(); this.refreshSheet(); break;
       case 'open-build': this.closeModal(); this.openBuildList(); this.setBuildMode(true); break;
       case 'open-dwellers': this.closeModal(); this.openDwellersSheet(); break;
       case 'raid-fire': {
@@ -1290,6 +1507,20 @@ export class UI {
         s.settings.sound = !s.settings.sound;
         audio.setMuted(!s.settings.sound);
         if (s.settings.sound) audio.play('tap');
+        this.refreshSheet();
+        this.onSave();
+        break;
+      }
+      case 'toggle-auto': {
+        s.settings.autoCollect = !s.settings.autoCollect;
+        this.toast(s.settings.autoCollect ? 'التحصيل التلقائي مفعّل' : 'التحصيل اليدوي', 'good', s.settings.autoCollect ? 'check' : 'hand', 1700);
+        this.refreshSheet();
+        this.onSave();
+        break;
+      }
+      case 'toggle-haptics': {
+        s.settings.haptics = s.settings.haptics === false;
+        this.haptic(18);
         this.refreshSheet();
         this.onSave();
         break;
@@ -1319,9 +1550,13 @@ export class UI {
     const s = this.g.s;
     const room = getRoom(s, roomId);
     if (!room || !room.incident) return;
-    const dmg = 6 + Math.random() * 4;
+    const now = performance.now();
+    if (this._assistAt && now - this._assistAt < 520) return;
+    this._assistAt = now;
+    const dmg = 7 + Math.random() * 5;
     room.incident.hp -= dmg;
     audio.play('shoot');
+    this.haptic(14);
     this.r.floatAt(roomId, `-${Math.round(dmg)}`, 'bad');
     this.r.pulseRoom(roomId);
   }
@@ -1397,9 +1632,21 @@ export class UI {
     if (ready > 0) this.refs.collectAll.querySelector('b').textContent = `جمع الكل (${ready})`;
 
     const qBadge = document.getElementById('questBadge');
-    const doneCount = this.g.s.objectives.filter((q) => q.done).length;
-    qBadge.hidden = doneCount === 0;
-    qBadge.textContent = doneCount;
+    const boxes = this.g.s.lunchboxes || 0;
+    qBadge.hidden = boxes <= 0;
+    qBadge.textContent = boxes;
+    const dot = document.getElementById('brandDot');
+    if (dot) {
+      const st = this.g.s;
+      const rr = rates(st).net;
+      dot.hidden = !(st.rooms.some((x) => x.incident) || st.raid || rr.food < 0.5 || rr.water < 0.5 || rr.power < 0.5);
+    }
+    const expBadge = document.getElementById('expBadge');
+    if (expBadge) {
+      const pend = (this.g.s.expResults || []).length;
+      expBadge.hidden = pend <= 0;
+      expBadge.textContent = pend;
+    }
 
     if (this.alertTimer > 1.4) { this.alertTimer = 0; this.renderBanners(); }
   }

@@ -10,6 +10,8 @@ import {
   GAME_VER,
 } from './data.js';
 
+export const ITEM_CAP = 80;
+
 /* ------------------------------ أدوات ------------------------------ */
 export const rnd = (a, b) => a + Math.random() * (b - a);
 export const rndi = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
@@ -140,8 +142,8 @@ export function createState() {
     objectives: [], lunchboxes: 1,
     log: [],
     tutorial: 0,
-    settings: { sound: true },
-    stats: { collected: 0, built: 0, rushes: 0, incidents: 0, raids: 0, explored: 0, levels: 0 },
+    settings: { sound: true, autoCollect: false, haptics: true },
+    stats: { collected: 0, built: 0, rushes: 0, incidents: 0, raids: 0, explored: 0, levels: 0, sent: 0 },
     timers: { incident: 130, raid: 460, recruit: 240 },
     raid: null, raidCount: 0,
     lastReady: 0, seenIntro: false,
@@ -198,7 +200,13 @@ export function makeObjective(s) {
     case 'incident': target = 1; text = 'أخمد حادثًا داخل القلعة'; icon = 'flame'; reward = 170; break;
     case 'explore': target = 1; text = 'أعد مستكشفًا من الخارج'; icon = 'compass'; reward = 200; break;
     case 'level': target = 2; text = 'ارفع مستوى ساكنين'; icon = 'star'; reward = 190; break;
-    case 'pop': target = Math.min(popCap(s), Math.max(7, pop + 2)); text = `اجعل عدد السكان ${target}`; icon = 'people'; reward = 210; break;
+    case 'pop': {
+      const cap = popCap(s);
+      target = Math.min(cap, Math.max(7, pop + 2));
+      if (target <= pop) { target = 1; text = 'وظّف ساكنين في الغرف'; icon = 'people'; reward = 150; kind = 'assign'; }
+      else { text = `اجعل عدد السكان ${target}`; icon = 'people'; reward = 210; }
+      break;
+    }
     case 'stim': target = 2; text = 'استخدم حقنتين علاجيتين'; icon = 'stim'; reward = 120; break;
     default: target = 1; text = 'أكمل مهمة'; break;
   }
@@ -220,6 +228,7 @@ export class Game {
     this.offlineReport = null;
     this.readySoundCd = 0;
     this.readySoundAcc = 0;
+    while (this.s.objectives.length < 3) this.s.objectives.push(makeObjective(this.s));
   }
 
   emit(e) { this.events.push(e); }
@@ -409,8 +418,15 @@ export class Game {
           }
         }
       }
+      const auto = !!s.settings.autoCollect;
       if (this.offline && r.ready > 0) {
-        this.collect(r.id, true);
+        if (['power', 'food', 'water'].includes(def.produces) || s.items.length < ITEM_CAP) this.collect(r.id, true);
+      } else if (auto && r.ready > 0) {
+        const before = s.res[def.produces];
+        const o = this.collect(r.id, true);
+        if (o && ['power', 'food', 'water'].includes(def.produces) && s.res[def.produces] > before) {
+          this.emit({ type: 'autoCollect', roomId: r.id, amount: s.res[def.produces] - before });
+        }
       } else if (r.ready >= 3 && ['power', 'food', 'water'].includes(def.produces)) {
         // عند امتلاء المخزون المؤقت تُودَع الموارد تلقائيًا حتى لا ينهار المأوى أثناء الغياب
         const before = s.res[def.produces];
@@ -480,13 +496,16 @@ export class Game {
     if (['power', 'food', 'water'].includes(def.produces)) {
       const per = roomBatch(s, r);
       amount = per * batches;
-      s.res[def.produces] = Math.min(cap, s.res[def.produces] + amount);
-      out.amount = amount;
+      const before = s.res[def.produces];
+      s.res[def.produces] = Math.min(cap, before + amount);
+      const added = s.res[def.produces] - before;
+      out.amount = added;
+      out.wasted = Math.max(0, amount - added);
       out.capped = s.res[def.produces] >= cap - 0.5;
-      s.stats.collected += amount;
-      this.progress('collect', amount);
-      if (this.offlineReport) this.offlineReport[def.produces] += amount;
-      label = `+${fmt(amount)} ${def.short}`;
+      s.stats.collected += added;
+      if (added > 0) this.progress('collect', added);
+      if (this.offlineReport) this.offlineReport[def.produces] += added;
+      label = `+${fmt(added)} ${def.short}`;
     } else if (def.produces === 'stim') {
       amount = batches * Math.max(1, r.level);
       s.stims += amount;
@@ -500,14 +519,23 @@ export class Game {
       label = `+${amount} مضاد إشعاع`;
       if (this.offlineReport) this.offlineReport.rads += amount;
     } else if (def.produces === 'item') {
-      const tierMax = Math.min(4, 1 + r.level);
-      const it = makeItem('weapon', tierMax);
-      s.items.push(it);
-      amount = 1;
-      out.amount = 1;
-      out.extra = it;
-      label = `+${it.name}`;
-      if (this.offlineReport) this.offlineReport.items += 1;
+      if (s.items.length >= ITEM_CAP) {
+        const c = 30 * batches;
+        s.caps += c;
+        out.amount = 0;
+        out.extra = { caps: c, full: true };
+        label = `المخزن ممتلئ +${c} كابس`;
+        if (this.offlineReport) this.offlineReport.caps += c;
+      } else {
+        const tierMax = Math.min(4, 1 + r.level);
+        const it = makeItem('weapon', tierMax);
+        s.items.push(it);
+        amount = 1;
+        out.amount = 1;
+        out.extra = it;
+        label = `+${it.name}`;
+        if (this.offlineReport) this.offlineReport.items += 1;
+      }
     } else if (def.produces === 'recruit') {
       if (alivePop(s) < popCap(s)) {
         const nd = makeDweller(s, {});
@@ -718,7 +746,7 @@ export class Game {
     const def = INCIDENTS[typeKey] || INCIDENTS.fire;
     const hp = def.hpBase + def.hpPerFloor * room.floor + room.level * 18;
     room.incident = {
-      type: def.key, hp, maxHp: hp, t: 0, tick: 0, spread: 0,
+      type: def.key, hp, maxHp: hp, t: 0, tick: 0, spread: 0, spreads: 0,
     };
     room.prog = Math.max(0, room.prog * 0.4);
     s.stats.incidents++;
@@ -865,6 +893,9 @@ export class Game {
     const s = this.s;
     const raid = s.raid;
     if (!raid) return { ok: false };
+    const now = performance.now();
+    if (raid.lastShot && now - raid.lastShot < 280) return { ok: false, cooldown: true };
+    raid.lastShot = now;
     const defenders = raid.defenders.map((id) => getDweller(s, id)).filter((d) => d && d.state !== 'dead');
     if (!defenders.length) return { ok: false };
     const d = pick(defenders);
@@ -890,7 +921,7 @@ export class Game {
     d.state = 'exploring';
     d.room = null;
     d.exp = { zone: zone.key, left: zone.time, total: zone.time, t: 0, next: zone.time * 0.25, log: [], zoneName: zone.name };
-    s.stats.explored++;
+    s.stats.sent = (s.stats.sent || 0) + 1;
     logMsg(s, `${d.name} انطلق إلى ${zone.name}.`, 'compass');
     this.emit({ type: 'sent', dwellerId, zone: zone.key });
     return { ok: true };

@@ -55,7 +55,7 @@
     <header class="hud" id="hud">
       <div class="hud-top">
         <div class="brand">
-          <span class="brand-mark" data-ico="crest"></span>
+          <button class="brand-mark" id="brandBtn" type="button" aria-label="لوحة القيادة"><span data-ico="crest"></span><i class="brand-dot" id="brandDot" hidden></i></button>
           <span class="brand-text"><b>القلعة</b><i>مأوى البقاء</i></span>
         </div>
         <button class="caps" id="capsBtn" type="button" aria-label="رصيد الكابس">
@@ -126,10 +126,16 @@
     <nav class="nav" id="nav">
       <button data-nav="build" type="button"><span data-ico="hammer"></span><b>البناء</b></button>
       <button data-nav="dwellers" type="button"><span data-ico="people"></span><b>السكان</b></button>
-      <button data-nav="explore" type="button"><span data-ico="compass"></span><b>الخارج</b></button>
+      <button data-nav="explore" type="button"><span data-ico="compass"></span><b>الخارج</b><i class="badge" id="expBadge" hidden>0</i></button>
       <button data-nav="quests" type="button"><span data-ico="clipboard"></span><b>المهام</b><i class="badge" id="questBadge" hidden>0</i></button>
       <button data-nav="settings" type="button"><span data-ico="gear"></span><b>خيارات</b></button>
     </nav>
+
+    <div class="floor-jump" id="floorJump" hidden>
+      <button type="button" data-act="floor-prev" aria-label="طابق أعلى"><span data-ico="chevronUp"></span></button>
+      <b id="floorJumpLabel">B1</b>
+      <button type="button" data-act="floor-next" aria-label="طابق أسفل"><span data-ico="chevronDown"></span></button>
+    </div>
 
     <div class="toast-zone" id="toastZone"></div>
     <div class="banner-zone" id="bannerZone"></div>

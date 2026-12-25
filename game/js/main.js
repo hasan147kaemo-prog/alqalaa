@@ -39,10 +39,14 @@ const refs = {
   radBtn: document.getElementById('radBtn'),
   radVal: document.getElementById('radVal'),
   logBtn: document.getElementById('logBtn'),
+  expBadge: document.getElementById('expBadge'),
+  brandBtn: document.getElementById('brandBtn'),
   collectAll: document.getElementById('collectAll'),
   buildBanner: document.getElementById('buildBanner'),
   buildExit: document.getElementById('buildExit'),
   toastZone: document.getElementById('toastZone'),
+  floorJump: document.getElementById('floorJump'),
+  floorJumpLabel: document.getElementById('floorJumpLabel'),
   bannerZone: document.getElementById('bannerZone'),
   tutLayer: document.getElementById('tutLayer'),
   tutCard: document.getElementById('tutCard'),
@@ -73,11 +77,53 @@ function readSave() {
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (!s || !Array.isArray(s.dwellers) || !Array.isArray(s.rooms)) return null;
-    return s;
+    return normalizeState(s);
   } catch (e) {
     console.warn('تعذّر قراءة الحفظ', e);
     return null;
   }
+}
+
+function normalizeState(s) {
+  if (!s || typeof s !== 'object') return s;
+  s.settings = s.settings || {};
+  if (s.settings.sound === undefined) s.settings.sound = true;
+  if (s.settings.autoCollect === undefined) s.settings.autoCollect = false;
+  if (s.settings.haptics === undefined) s.settings.haptics = true;
+  s.stats = s.stats || {};
+  ['collected', 'built', 'rushes', 'incidents', 'raids', 'explored', 'levels', 'sent'].forEach((k) => {
+    if (!Number.isFinite(s.stats[k])) s.stats[k] = 0;
+  });
+  s.timers = s.timers || {};
+  ['incident', 'raid', 'recruit'].forEach((k) => {
+    if (!Number.isFinite(s.timers[k])) s.timers[k] = 120;
+  });
+  if (!Number.isFinite(s.caps)) s.caps = 300;
+  if (!Number.isFinite(s.stims)) s.stims = 0;
+  if (!Number.isFinite(s.rads)) s.rads = 0;
+  if (!Number.isFinite(s.lunchboxes)) s.lunchboxes = 0;
+  s.res = s.res || { power: 60, food: 60, water: 60 };
+  ['power', 'food', 'water'].forEach((k) => {
+    if (!Number.isFinite(s.res[k])) s.res[k] = 60;
+    s.res[k] = Math.max(0, s.res[k]);
+  });
+  (s.dwellers || []).forEach((d) => {
+    if (!Number.isFinite(d.hp)) d.hp = 40;
+    if (!Number.isFinite(d.maxHp) || d.maxHp <= 0) d.maxHp = 70;
+    d.hp = Math.max(0, Math.min(d.maxHp, d.hp));
+    if (!Number.isFinite(d.happy)) d.happy = 60;
+    if (!Number.isFinite(d.level)) d.level = 1;
+    if (!Number.isFinite(d.xp)) d.xp = 0;
+  });
+  (s.rooms || []).forEach((r) => {
+    if (!Array.isArray(r.workers)) r.workers = [];
+    if (!Number.isFinite(r.level)) r.level = 1;
+    if (!Number.isFinite(r.prog)) r.prog = 0;
+    if (!Number.isFinite(r.ready)) r.ready = 0;
+    if (!Number.isFinite(r.rushFails)) r.rushFails = 0;
+  });
+  s.objectives = (s.objectives || []).filter((q) => q && q.text && !q.done);
+  return s;
 }
 
 function save() {
@@ -117,7 +163,6 @@ function startGame(state, { offline = false } = {}) {
     const seconds = (Date.now() - (state.lastSave || Date.now())) / 1000;
     if (seconds > 45) {
       const rep = game.fastForward(seconds);
-      game.s.expResults = [];
       if (rep) {
         // استبدال أي نوافذ أحداث قديمة بتقرير الغياب
         if (ui.modalOpen) ui.closeModal();
@@ -143,8 +188,10 @@ function startGame(state, { offline = false } = {}) {
       hiddenAt = 0;
       if (away > 75) {
         const rep = game.fastForward(away);
-        if (rep && (rep.power + rep.food + rep.water + rep.caps > 1)) ui.toast('عادت الغرف للعمل أثناء غيابك', 'good', 'clock', 2400);
-        game.s.expResults = [];
+        const returns = (game.s.expResults || []).length;
+        if (rep && (rep.power + rep.food + rep.water + rep.caps > 1 || returns)) {
+          ui.toast(returns ? `عاد ${returns} مستكشفًا — تحقّق من الخارج` : 'عادت الغرف للعمل أثناء غيابك', 'good', 'clock', 2600);
+        }
       }
     }
   });
@@ -193,6 +240,8 @@ function readSoundPref() {
 }
 
 let newArmed = 0;
+refs.brandBtn.addEventListener('click', () => ui.openDashboard());
+
 refs.btnNew.addEventListener('click', () => {
   audio.init();
   if (hasSave()) {
@@ -219,7 +268,7 @@ refs.btnContinue.addEventListener('click', () => {
   audio.init();
   audio.play('tap');
   const state = readSave();
-  if (!state) return startGame(createState());
+  if (!state) return startGame(normalizeState(createState()));
   startGame(state, { offline: true });
 });
 

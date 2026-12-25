@@ -343,11 +343,23 @@ const SCENES = {
 export function roomArtSVG(type, level) {
   const fn = SCENES[type] || SCENES.power;
   let art = fn();
+  // إضاءة أرضية دافئة دائمًا
+  art += `<ellipse cx="70" cy="104" rx="52" ry="16" fill="#f0c34a" opacity=".045"/>`;
   if (level >= 2) {
-    art += `<g opacity=".8"><rect x="6" y="14" width="10" height="4" rx="1" fill="#3f4b4e"/><rect x="124" y="14" width="10" height="4" rx="1" fill="#3f4b4e"/></g>`;
+    art += `<g opacity=".85">
+      <rect x="4" y="10" width="132" height="3" rx="1.5" fill="#39474a"/>
+      <rect x="8" y="13" width="10" height="5" rx="1" fill="#4a5a5e"/><rect x="122" y="13" width="10" height="5" rx="1" fill="#4a5a5e"/>
+      <rect x="10" y="60" width="3" height="44" fill="#2f3c3f" opacity=".7"/><rect x="127" y="60" width="3" height="44" fill="#2f3c3f" opacity=".7"/>
+    </g>`;
   }
   if (level >= 3) {
-    art += `<g opacity=".9"><circle cx="70" cy="17" r="2.2" fill="#ffd88a" class="art-pulse"/></g>`;
+    art += `<g>
+      <path d="M70 16v8" stroke="#6b7b7e" stroke-width="1.4"/>
+      <path d="M63 24h14l-3 6h-8z" fill="#4c5b5f" stroke="#8fa0a2" stroke-width=".8"/>
+      <circle cx="70" cy="32" r="3.4" fill="#ffe3a8" class="art-pulse" opacity=".95"/>
+      <circle cx="70" cy="32" r="9" fill="#ffe3a8" opacity=".12"/>
+      <rect x="4" y="10" width="132" height="3" rx="1.5" fill="#c9a15c" opacity=".35"/>
+    </g>`;
   }
   return `<svg class="room-svg" viewBox="0 0 140 120" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">${art}</svg>`;
 }
@@ -358,12 +370,15 @@ function elevatorScene() {
     <rect x="0" y="0" width="46" height="120" fill="url(#gMetalDark)" opacity=".28"/>
     <g stroke="#2c3639" stroke-width="2"><path d="M6 0v120M40 0v120"/></g>
     <g stroke="#39474a" stroke-width="1.2" opacity=".8"><path d="M0 20h46M0 60h46M0 100h46"/></g>
-    <rect x="12" y="34" width="22" height="52" rx="2" fill="#1c2629" stroke="#5a696c" stroke-width="1.2"/>
-    <rect x="15" y="40" width="16" height="40" fill="#0f181a"/>
-    <rect x="15" y="40" width="16" height="40" fill="url(#gLamp)" opacity=".5"/>
-    <g stroke="#3f4d50" stroke-width="2"><path d="M16 40v40M30 40v40"/></g>
-    <path d="M23 30v-16M23 86v34" stroke="#6c7b7e" stroke-width="1"/>
-    <g fill="#c9a15c" opacity=".85"><path d="M23 46l3 5h-6z"/><path d="M23 74l-3-5h6z"/></g>
+    <g class="elev-car">
+      <rect x="12" y="34" width="22" height="52" rx="2" fill="#1c2629" stroke="#5a696c" stroke-width="1.2"/>
+      <rect x="15" y="40" width="16" height="40" fill="#0f181a"/>
+      <rect x="15" y="40" width="16" height="40" fill="url(#gLamp)" opacity=".5"/>
+      <g stroke="#3f4d50" stroke-width="2"><path d="M16 40v40M30 40v40"/></g>
+      <path d="M23 30v-16M23 86v34" stroke="#6c7b7e" stroke-width="1"/>
+      <g fill="#c9a15c" opacity=".85"><path d="M23 46l3 5h-6z"/><path d="M23 74l-3-5h6z"/></g>
+      <circle cx="33" cy="60" r="1.6" fill="#ffcf7a" class="art-pulse"/>
+    </g>
     <rect x="0" y="0" width="46" height="3" fill="#0a0f10"/>
   </svg>`;
 }
@@ -383,7 +398,6 @@ function scaffoldScene(progress = 0) {
       <rect x="60" y="80" width="22" height="16" rx="2" fill="#4a5457"/>
     </g>
     <g class="art-blink"><rect x="20" y="12" width="100" height="3" fill="#e8b04b" opacity=".5"/></g>
-    <text x="70" y="112" text-anchor="middle" font-size="7" fill="#c9a15c" font-family="Tajawal,sans-serif">قيد الإنشاء</text>
   </svg>`;
 }
 
@@ -441,6 +455,20 @@ export class Renderer {
     this.buildMode = false;
     this.lastHud = 0;
     this.lastSync = 0;
+    this.floorJumpT = 0;
+    if (refs.vaultScroll) {
+      refs.vaultScroll.addEventListener('scroll', () => this.pingFloorJump(), { passive: true });
+    }
+  }
+
+  pingFloorJump() {
+    const el = this.refs.floorJump;
+    if (!el || this.g.s.floors <= 2) return;
+    el.hidden = false;
+    el.classList.add('show');
+    this.updateFloorJump();
+    clearTimeout(this.floorJumpT);
+    this.floorJumpT = setTimeout(() => el.classList.remove('show'), 1800);
   }
 
   structureSig() {
@@ -463,8 +491,23 @@ export class Renderer {
     surface.innerHTML = `
       <div class="surface-sky"></div>
       <div class="surface-stars"></div>
+      <div class="surface-moon"></div>
       <svg class="surface-skyline" viewBox="0 0 140 58" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${skylineSVG()}</svg>
       <div class="surface-ground"></div>
+      <div class="surface-path"></div>
+      <svg class="surface-props" viewBox="0 0 120 54" xmlns="http://www.w3.org/2000/svg">
+        <rect x="8" y="6" width="2" height="46" fill="#2b261c"/>
+        <path d="M9 6h14" stroke="#2b261c" stroke-width="2" fill="none"/>
+        <circle cx="23" cy="10" r="9" fill="#ffd88a" opacity=".1"/>
+        <circle cx="23" cy="10" r="3" fill="#ffd88a" opacity=".85"/>
+        <rect x="34" y="36" width="20" height="16" rx="1.5" fill="#4a3a25" stroke="#2a2116" stroke-width="1"/>
+        <path d="M37 38v12M50 38v12" stroke="#6b5533" stroke-width=".8" opacity=".7"/>
+        <rect x="56" y="40" width="16" height="12" rx="1.5" fill="#3f3222" stroke="#2a2116" stroke-width="1"/>
+        <rect x="76" y="34" width="12" height="18" rx="3" fill="#3a3226" stroke="#241d14" stroke-width="1"/>
+        <path d="M76 40h12M76 46h12" stroke="#5a4a33" stroke-width=".9"/>
+        <rect x="98" y="20" width="2" height="32" fill="#2b261c"/>
+        <path d="M92 24h22l-4 5 4 5H92z" fill="#3a3222" stroke="#5a4a33" stroke-width=".9"/>
+      </svg>
       <div class="surface-door">${doorSVG()}<span class="door-sign">القلعة <i>AL QALAA</i></span></div>
       <div class="surface-people"></div>
       <button class="surface-btn" data-act="explore"><span>${icon('compass')}</span><b>الخارج</b></button>
@@ -478,7 +521,7 @@ export class Renderer {
       floor.dataset.floor = f;
       const elev = document.createElement('div');
       elev.className = 'elev';
-      elev.innerHTML = `${elevatorScene()}<span class="floor-num">${f === 0 ? 'B1' : 'B' + (f + 1)}</span>`;
+      elev.innerHTML = `${elevatorScene()}<span class="elev-beam"></span><span class="floor-num">${f === 0 ? 'B1' : 'B' + (f + 1)}</span>`;
       floor.appendChild(elev);
 
       for (let slot = 0; slot < 3; slot++) {
@@ -539,9 +582,10 @@ export class Renderer {
       const p = r.build ? Math.max(0, 100 - (r.build.remain / t) * 100) : 0;
       el.innerHTML = `
         <div class="room-art">${scaffoldScene()}</div>
-        <div class="room-label">${def.name}</div>
+        <div class="room-vignette"></div>
+        <div class="room-head"><span class="room-label">${def.short}</span><span class="pips"><i class="on"></i></span></div>
+        <div class="build-hud"><b class="build-pct">${Math.round(p)}%</b><span class="build-time"></span></div>
         <div class="room-progress"><i style="width:${p}%"></i></div>
-        <div class="build-time"></div>
         <button class="room-rush" data-act="rush-build" type="button">${icon('bolt')} تسريع</button>`;
       return el;
     }
@@ -549,6 +593,8 @@ export class Renderer {
     el.innerHTML = `
       <div class="room-art">${roomArtSVG(r.type, r.level)}</div>
       <div class="room-vignette"></div>
+      <div class="room-glow"></div>
+      <div class="room-dust"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="room-people"></div>
       <div class="room-head">
         <span class="room-label">${def.short}</span>
@@ -560,6 +606,7 @@ export class Renderer {
         <span class="inc-bar"><i></i></span>
       </div>
       <div class="room-bar"><i></i></div>
+      <div class="up-chip" hidden>${icon('upgrade')}<b></b></div>
       <button class="ready-bubble" data-act="collect" type="button" hidden>
         <span class="ready-ico"></span>
         <span class="ready-count"></span>
@@ -576,9 +623,12 @@ export class Renderer {
     for (const d of s.dwellers) {
       let el = this.dwellerEls.get(d.id);
       if (!el) {
-        el = document.createElement('div');
+        el = document.createElement('button');
+        el.type = 'button';
         el.className = 'dw';
         el.dataset.dw = d.id;
+        el.dataset.act = 'dweller';
+        el.setAttribute('aria-label', d.name);
         el.innerHTML = `${dwellerSVG(d)}<span class="dw-st"></span>`;
         this.dwellerEls.set(d.id, el);
       }
@@ -640,8 +690,11 @@ export class Renderer {
         const bar = el.querySelector('.room-progress i');
         const timeEl = el.querySelector('.build-time');
         if (r.build) {
-          bar.style.width = `${Math.max(0, 100 - (r.build.remain / r.build.total) * 100)}%`;
+          const pct = Math.max(0, 100 - (r.build.remain / r.build.total) * 100);
+          bar.style.width = `${pct}%`;
           timeEl.textContent = `${Math.ceil(r.build.remain)} ث`;
+          const pctEl = el.querySelector('.build-pct');
+          if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
         }
         continue;
       }
@@ -660,14 +713,19 @@ export class Renderer {
         }
       }
       // الترقية
+      const upChip = el.querySelector('.up-chip');
       if (r.upgrading) {
         el.classList.add('upgrading');
-        el.style.setProperty('--up-prog', `${Math.max(0, 100 - (r.upgrading.remain / r.upgrading.total) * 100)}%`);
+        const p = Math.max(0, 100 - (r.upgrading.remain / r.upgrading.total) * 100);
+        el.style.setProperty('--up-prog', `${p}%`);
+        if (upChip) { upChip.hidden = false; upChip.querySelector('b').textContent = `${Math.round(p)}%`; }
       } else {
         el.classList.remove('upgrading');
+        if (upChip) upChip.hidden = true;
       }
 
       // جاهز للجمع
+      el.classList.toggle('no-staff', !!def.produces && !r.workers.length);
       const bubble = el.querySelector('.ready-bubble');
       if (bubble) {
         const ready = r.ready > 0 && !r.incident;
@@ -701,7 +759,7 @@ export class Renderer {
       }
     }
 
-    if (now - this.lastHud > 120) { this.updateHud(); this.lastHud = now; }
+    if (now - this.lastHud > 120) { this.updateHud(); this.updateFloorJump(); this.lastHud = now; }
   }
 
   updateHud() {
@@ -788,5 +846,37 @@ export class Renderer {
   scrollToFloor(f) {
     const el = this.refs.vault.querySelector(`.floor[data-floor="${f}"]`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    this.pingFloorJump();
+  }
+
+  visibleFloor() {
+    const sc = this.refs.vaultScroll;
+    if (!sc) return 0;
+    const scRect = sc.getBoundingClientRect();
+    const mid = scRect.top + scRect.height * 0.45;
+    let best = 0;
+    let bestD = Infinity;
+    this.refs.vault.querySelectorAll('.floor').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const d = Math.abs(r.top + r.height / 2 - mid);
+      if (d < bestD) { bestD = d; best = Number(el.dataset.floor); }
+    });
+    return best;
+  }
+
+  scrollByFloor(dir) {
+    const total = this.g.s.floors;
+    const target = Math.max(0, Math.min(total - 1, this.visibleFloor() + dir));
+    this.scrollToFloor(target);
+  }
+
+  updateFloorJump() {
+    const refs = this.refs;
+    if (!refs.floorJump) return;
+    const total = this.g.s.floors;
+    if (total <= 2) { refs.floorJump.hidden = true; return; }
+    const f = this.visibleFloor();
+    const label = `B${f + 1}`;
+    if (refs.floorJumpLabel.textContent !== label) refs.floorJumpLabel.textContent = label;
   }
 }
