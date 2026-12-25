@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0e0f" />
+<title>القلعة — قلعة البقاء | AL QALAA</title>
+<meta name="description" content="القلعة: لعبة إدارة مأوى بعد النهاية. ابنِ غرفك، ووظّف سكانك، وواجه الحرائق والغزاة، وأرسل مستكشفيك إلى الخارج." />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<!-- ============ GLOBAL SVG DEFS ============ -->
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3234"/><stop offset="55%" stop-color="#222a2c"/><stop offset="100%" stop-color="#1a2123"/>
+    </linearGradient>
+    <linearGradient id="gWallWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#38302a"/><stop offset="60%" stop-color="#2c2621"/><stop offset="100%" stop-color="#221d19"/>
+    </linearGradient>
+    <linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a4033"/><stop offset="100%" stop-color="#2a241d"/>
+    </linearGradient>
+    <linearGradient id="gMetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c878a"/><stop offset="45%" stop-color="#4c5658"/><stop offset="100%" stop-color="#2d3537"/>
+    </linearGradient>
+    <linearGradient id="gMetalDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#434d4f"/><stop offset="100%" stop-color="#20282a"/>
+    </linearGradient>
+    <linearGradient id="gGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd98a"/><stop offset="55%" stop-color="#ecb355"/><stop offset="100%" stop-color="#b97f2c"/>
+    </linearGradient>
+    <linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6fd0f2"/><stop offset="100%" stop-color="#1c6d97"/>
+    </linearGradient>
+    <linearGradient id="gGlowAmber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffcf7a" stop-opacity=".85"/><stop offset="100%" stop-color="#ffcf7a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gGlass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fe6ff" stop-opacity=".55"/><stop offset="100%" stop-color="#2b7fa3" stop-opacity=".25"/>
+    </linearGradient>
+    <radialGradient id="gLamp">
+      <stop offset="0" stop-color="#ffe3a8" stop-opacity=".55"/><stop offset="100%" stop-color="#ffe3a8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gVignette">
+      <stop offset="60%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".55"/>
+    </radialGradient>
+  </defs>
+</svg>
+
+<!-- ============ APP ============ -->
+<div id="shell" class="shell" hidden>
+  <div class="device">
+    <header class="hud" id="hud">
+      <div class="hud-top">
+        <div class="brand">
+          <span class="brand-mark" data-ico="crest"></span>
+          <span class="brand-text"><b>القلعة</b><i>مأوى البقاء</i></span>
+        </div>
+        <button class="caps" id="capsBtn" type="button" aria-label="رصيد الكابس">
+          <span class="ico-wrap" data-ico="caps"></span>
+          <b id="capsVal">0</b>
+        </button>
+      </div>
+      <div class="res-row" id="resRow">
+        <button class="res" data-res="power" type="button">
+          <span class="res-ico" data-ico="bolt"></span>
+          <span class="res-body">
+            <span class="res-num"><b id="powerVal">0</b><i id="powerRate"></i></span>
+            <span class="res-bar"><i id="powerBar" style="width:0%"></i></span>
+          </span>
+        </button>
+        <button class="res" data-res="food" type="button">
+          <span class="res-ico" data-ico="pot"></span>
+          <span class="res-body">
+            <span class="res-num"><b id="foodVal">0</b><i id="foodRate"></i></span>
+            <span class="res-bar"><i id="foodBar" style="width:0%"></i></span>
+          </span>
+        </button>
+        <button class="res" data-res="water" type="button">
+          <span class="res-ico" data-ico="drop"></span>
+          <span class="res-body">
+            <span class="res-num"><b id="waterVal">0</b><i id="waterRate"></i></span>
+            <span class="res-bar"><i id="waterBar" style="width:0%"></i></span>
+          </span>
+        </button>
+      </div>
+      <div class="status-row">
+        <button class="status" id="popBtn" type="button">
+          <span data-ico="people"></span><b class="num"><span id="popVal">0</span><i id="popCap">/0</i></b>
+        </button>
+        <button class="status happy" id="happyBtn" type="button">
+          <span data-ico="smile"></span>
+          <span class="mini-bar"><i id="happyBar" style="width:0%"></i></span>
+          <b id="happyVal">0</b>
+        </button>
+        <button class="status" id="stimBtn" type="button" title="حقن علاجية">
+          <span class="hazard" data-ico="stim"></span><b id="stimVal">0</b>
+        </button>
+        <button class="status" id="radBtn" type="button" title="مضاد الإشعاع">
+          <span class="hazard rad" data-ico="rad"></span><b id="radVal">0</b>
+        </button>
+        <button class="status log-btn" id="logBtn" type="button" title="سجل الأحداث">
+          <span data-ico="list"></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="vault-scroll" id="vaultScroll">
+      <div class="vault" id="vault"></div>
+    </main>
+
+    <div class="collect-all" id="collectAll" hidden>
+      <span class="ca-pulse"></span>
+      <span data-ico="hand"></span><b>جمع الكل</b>
+    </div>
+
+    <div class="build-banner" id="buildBanner" hidden>
+      <span data-ico="hammer"></span>
+      <b>وضع البناء</b>
+      <span>اختر فتحة فارغة لبناء غرفة</span>
+      <button id="buildExit" type="button">إنهاء</button>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button data-nav="build" type="button"><span data-ico="hammer"></span><b>البناء</b></button>
+      <button data-nav="dwellers" type="button"><span data-ico="people"></span><b>السكان</b></button>
+      <button data-nav="explore" type="button"><span data-ico="compass"></span><b>الخارج</b></button>
+      <button data-nav="quests" type="button"><span data-ico="clipboard"></span><b>المهام</b><i class="badge" id="questBadge" hidden>0</i></button>
+      <button data-nav="settings" type="button"><span data-ico="gear"></span><b>خيارات</b></button>
+    </nav>
+
+    <div class="toast-zone" id="toastZone"></div>
+    <div class="banner-zone" id="bannerZone"></div>
+    <div class="tut-layer" id="tutLayer" hidden>
+      <div class="tut-card" id="tutCard"></div>
+    </div>
+  </div>
+</div>
+
+<div id="sheetLayer" class="sheet-layer" hidden>
+  <div class="sheet-backdrop" data-close="sheet"></div>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <h2 id="sheetTitle">—</h2>
+      <button class="x" type="button" data-close="sheet" aria-label="إغلاق"><span data-ico="close"></span></button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<div id="modalLayer" class="modal-layer" hidden>
+  <div class="modal-backdrop" data-close="modal"></div>
+  <div class="modal" role="dialog" aria-modal="true" id="modalBox">
+    <button class="x modal-x" type="button" data-close="modal" aria-label="إغلاق"><span data-ico="close"></span></button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
+
+<!-- ============ TITLE SCREEN ============ -->
+<div id="boot" class="boot">
+  <div class="boot-sky"></div>
+  <div class="boot-dust"></div>
+  <div class="boot-ruins" aria-hidden="true">
+    <svg viewBox="0 0 420 150" preserveAspectRatio="none">
+      <path d="M0 150V96h12V70h18v26h14V54h20v42h10V80h24v70z" fill="#0e1416"/>
+      <path d="M120 150V64h10V40h26v24h12v22h16V30h22v56h10v64z" fill="#0a1012"/>
+      <path d="M250 150V84h16V58h24v26h14v-18h18v34h10v50z" fill="#0e1416"/>
+      <path d="M340 150V70h14V46h20v24h12v80z" fill="#0a1012"/>
+      <path d="M186 30h22v14h-22zM196 16h8v14h-8z" fill="#0a1012"/>
+      <path d="M0 150h420v-14c-60-10-120 8-180 0s-120-14-240 0z" fill="#131a1b"/>
+    </svg>
+  </div>
+
+  <div class="boot-inner">
+    <div class="crest" aria-hidden="true">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="56" fill="none" stroke="#c9973f" stroke-opacity=".35" stroke-width="1.5" stroke-dasharray="3 5"/>
+        <circle cx="60" cy="60" r="47" fill="#151b1c" stroke="url(#gGold)" stroke-width="2.5"/>
+        <path d="M38 82V50l6-4 6 4v-8l10-5 10 5v8l6-4 6 4v32z" fill="url(#gGold)" opacity=".92"/>
+        <path d="M52 82V68a8 8 0 0 1 16 0v14z" fill="#151b1c"/>
+        <path d="M32 88h56" stroke="url(#gGold)" stroke-width="3" stroke-linecap="round"/>
+        <path d="M60 22v6M60 92v6M22 60h6M92 60h6" stroke="#c9973f" stroke-width="2" stroke-linecap="round" stroke-opacity=".7"/>
+      </svg>
+    </div>
+    <h1 class="boot-title">القلعة</h1>
+    <p class="boot-sub">قلعة البقاء</p>
+    <p class="boot-tag">العالم انتهى… لكن قصتك تبدأ الآن</p>
+
+    <div class="boot-actions">
+      <button class="btn btn-primary" id="btnContinue" type="button" hidden>
+        <span data-ico="play"></span> متابعة الرحلة
+      </button>
+      <button class="btn btn-ghost" id="btnNew" type="button">مأوى جديد</button>
+    </div>
+
+    <div class="boot-meta">
+      <button class="mini-btn" id="btnSound" type="button"><span data-ico="sound"></span><span>الصوت</span></button>
+      <span class="dot"></span>
+      <span class="ver">الإصدار 1.0</span>
+    </div>
+  </div>
+
+  <div class="boot-loading" id="bootLoading">
+    <div class="bl-bar"><i></i></div>
+    <span>جارٍ تجهيز المأوى…</span>
+  </div>
+  <div class="boot-tip" id="bootTip">نصيحة: وزّع سكانك على الغرف بما يناسب صفاتهم.</div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
