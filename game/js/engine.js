@@ -5,7 +5,7 @@
 import {
   ROOMS, SPECIAL, WEAPONS, OUTFITS, TIER_COLORS,
   FIRST_M, FIRST_F, LAST, SKINS, HAIRS, HAIRSTYLES, SUITS, ACCENTS,
-  ZONES, INCIDENTS, QUEST_TEMPLATES, LEVEL_MULT,
+  ZONES, INCIDENTS, QUEST_TEMPLATES, LEVEL_MULT, EVENTS, ACHIEVEMENTS,
   workersFor, batchFor, cycleFor, upgradeCost, buildTime, upgradeTime,
   GAME_VER,
 } from './data.js';
@@ -142,8 +142,10 @@ export function createState() {
     objectives: [], lunchboxes: 1,
     log: [],
     tutorial: 0,
-    settings: { sound: true, autoCollect: false, haptics: true },
-    stats: { collected: 0, built: 0, rushes: 0, incidents: 0, raids: 0, explored: 0, levels: 0, sent: 0 },
+    settings: { sound: true, autoCollect: false, haptics: true, textSize: 'md', motion: true },
+    stats: { collected: 0, built: 0, rushes: 0, incidents: 0, raids: 0, explored: 0, levels: 0, sent: 0,
+      collectedCaps: 0, resolved: 0, raidWins: 0, quests: 0, events: 0 },
+    ach: {}, eventCd: 210, eventLog: [], pendingEvent: null,
     timers: { incident: 130, raid: 460, recruit: 240 },
     raid: null, raidCount: 0,
     lastReady: 0, seenIntro: false,
@@ -224,6 +226,7 @@ export class Game {
     this.s = state || createState();
     this.events = [];
     this.slowAcc = 0;
+    this.eventVisible = false;
     this.offline = false;
     this.offlineReport = null;
     this.readySoundCd = 0;
@@ -257,6 +260,7 @@ export class Game {
     this.update(capped);
     this.offline = false;
     const rep = this.offlineReport;
+    rep.ach = this.events.filter((e) => e.type === 'ach').map((e) => e.id);
     this.offlineReport = null;
     this.events = [];
     // الفوائد الصافية فعلًا بعد الاستهلاك والسعة
@@ -275,17 +279,124 @@ export class Game {
   step(dt) {
     const s = this.s;
     s.t += dt;
+    const capsBefore = s.caps;
     this.stepConstruction(dt);
     this.stepResources(dt);
     this.stepIncidents(dt);
     this.stepRaid(dt);
     this.stepExplorers(dt);
     this.stepTimers(dt);
+    this.stepEvents(dt);
     this.slowAcc += dt;
     if (this.slowAcc >= 1) {
       this.stepSlow(this.slowAcc);
       this.slowAcc = 0;
     }
+    if (s.caps > capsBefore) s.stats.collectedCaps = (s.stats.collectedCaps || 0) + (s.caps - capsBefore);
+  }
+
+  /* ---------- الأحداث القصصية ---------- */
+  eventDef() {
+    const s = this.s;
+    if (!s.pendingEvent) return null;
+    return EVENTS.find((e) => e.id === s.pendingEvent.id) || null;
+  }
+
+  stepEvents(dt) {
+    const s = this.s;
+    if (this.offline) return;
+    if (s.pendingEvent) {
+      if (this.eventVisible) {
+        s.pendingEvent.t -= dt;
+        if (s.pendingEvent.t <= 0) this.resolveEvent(-1);
+      }
+      return;
+    }
+    s.eventCd = (s.eventCd ?? 210) - dt;
+    if (s.eventCd > 0) return;
+    if ((s.tutorial || 0) < 5) { s.eventCd = 45; return; }
+    if (s.t < 90 || alivePop(s) === 0) { s.eventCd = 60; return; }
+    const recent = (s.eventLog || []).slice(-5);
+    const pool = EVENTS.filter((e) => !recent.includes(e.id));
+    const list = pool.length ? pool : EVENTS;
+    const total = list.reduce((a, e) => a + (e.weight || 1), 0);
+    let roll = Math.random() * total;
+    let ev = list[list.length - 1];
+    for (const e of list) { roll -= e.weight || 1; if (roll <= 0) { ev = e; break; } }
+    s.pendingEvent = { id: ev.id, t: 95 };
+    s.eventCd = rnd(210, 340);
+    this.emit({ type: 'event', id: ev.id });
+  }
+
+  resolveEvent(index) {
+    const s = this.s;
+    const ev = this.eventDef();
+    if (!ev) return { ok: false, msg: 'لا حدث' };
+    const idx = index >= 0 && index < ev.choices.length ? index : ev.choices.length - 1;
+    const choice = ev.choices[idx];
+    const cost = choice.cost || {};
+    if (cost.caps && s.caps < cost.caps) return { ok: false, msg: 'الكابس لا يكفي' };
+    if (cost.food && s.res.food < cost.food) return { ok: false, msg: 'الطعام لا يكفي' };
+    if (cost.water && s.res.water < cost.water) return { ok: false, msg: 'الماء لا يكفي' };
+    if (cost.power && s.res.power < cost.power) return { ok: false, msg: 'الطاقة لا تكفي' };
+    if (cost.stims && s.stims < cost.stims) return { ok: false, msg: 'لا توجد حقن كافية' };
+    if (cost.rads && s.rads < cost.rads) return { ok: false, msg: 'لا توجد مضادات كافية' };
+    if (choice.need && !choice.need(s)) return { ok: false, msg: 'الشروط غير متوفرة' };
+    if (cost.caps) s.caps -= cost.caps;
+    if (cost.food) s.res.food = Math.max(0, s.res.food - cost.food);
+    if (cost.water) s.res.water = Math.max(0, s.res.water - cost.water);
+    if (cost.power) s.res.power = Math.max(0, s.res.power - cost.power);
+    if (cost.stims) s.stims -= cost.stims;
+    if (cost.rads) s.rads -= cost.rads;
+    let eff = choice.effect;
+    if (typeof eff === 'function') eff = eff(s);
+    eff = eff || {};
+    const msg = this.applyEffect(eff);
+    s.pendingEvent = null;
+    s.eventLog = [...(s.eventLog || []), ev.id].slice(-14);
+    s.stats.events = (s.stats.events || 0) + 1;
+    logMsg(s, `${ev.title}: ${msg || choice.label}`, ev.ico || 'sparkles', 'amber');
+    this.emit({ type: 'eventDone', id: ev.id, choice: idx, msg, effect: eff });
+    return { ok: true, msg, effect: eff };
+  }
+
+  applyEffect(eff) {
+    const s = this.s;
+    if (!eff) return '';
+    const cap = resCap(s);
+    if (eff.caps) s.caps = Math.max(0, Math.round(s.caps + eff.caps));
+    if (eff.power) s.res.power = clamp(s.res.power + eff.power, 0, cap);
+    if (eff.food) s.res.food = clamp(s.res.food + eff.food, 0, cap);
+    if (eff.water) s.res.water = clamp(s.res.water + eff.water, 0, cap);
+    if (eff.stims) s.stims = Math.max(0, s.stims + eff.stims);
+    if (eff.rads) s.rads = Math.max(0, s.rads + eff.rads);
+    if (eff.happy) s.dwellers.forEach((d) => { if (d.state !== 'dead') d.happy = clamp((d.happy || 70) + eff.happy, 0, 100); });
+    if (eff.recruit && alivePop(s) < popCap(s)) {
+      const nd = makeDweller(s, {});
+      nd.happy = 74;
+    }
+    if (eff.item) s.items.push(makeItem(eff.item.kind || 'weapon', eff.item.tier || 2));
+    return eff.msg || '';
+  }
+
+  checkAchievements() {
+    const s = this.s;
+    if (!s.ach) s.ach = {};
+    for (const a of ACHIEVEMENTS) {
+      if (s.ach[a.id]) continue;
+      let v = 0;
+      try { v = a.get(s) || 0; } catch { v = 0; }
+      if (v >= a.goal) { s.ach[a.id] = Math.round(s.t); this.emit({ type: 'ach', id: a.id }); }
+    }
+  }
+
+  achList() {
+    const s = this.s;
+    return ACHIEVEMENTS.map((a) => {
+      let v = 0;
+      try { v = a.get(s) || 0; } catch { v = 0; }
+      return { ...a, value: Math.min(v, a.goal), done: !!s.ach[a.id], at: s.ach[a.id] || 0 };
+    });
   }
 
   /* ---------- البناء ---------- */
@@ -795,6 +906,7 @@ export class Game {
         fighters.forEach((d) => { this.giveXp(d, 16); d.happy = clamp(d.happy + 4, 0, 100); });
         this.progress('incident', 1);
         logMsg(s, `تم إخماد ${def.name} في ${ROOMS[r.type].name}.`, 'check', 'good');
+        s.stats.resolved = (s.stats.resolved || 0) + 1;
         this.emit({ type: 'resolved', roomId: r.id, kind: inc.type });
       }
     }
@@ -872,6 +984,7 @@ export class Game {
       let lunch = false;
       if (Math.random() < 0.25) { s.lunchboxes++; lunch = true; }
       logMsg(s, `صُدّت الغارة! غنائم ${fmt(raid.reward)} كابس.`, 'shield', 'good');
+      s.stats.raidWins = (s.stats.raidWins || 0) + 1;
       this.emit({ type: 'raidWin', reward: raid.reward, lunch });
       s.raid = null;
       s.timers.raid = rnd(320, 500);
@@ -1045,6 +1158,7 @@ export class Game {
 
   stepSlow(dt) {
     const s = this.s;
+    this.checkAchievements();
     const cap = resCap(s);
     const shortage = s.res.food <= 0.6 || s.res.water <= 0.6;
     const powerOut = s.res.power <= 0.6;
@@ -1111,6 +1225,7 @@ export class Game {
     s.caps += q.reward.caps;
     if (q.reward.lunch) s.lunchboxes++;
     logMsg(s, `أُنجزت مهمة: ${q.text} (+${fmt(q.reward.caps)} كابس).`, 'check', 'good');
+    s.stats.quests = (s.stats.quests || 0) + 1;
     this.emit({ type: 'questDone', quest: q });
     s.objectives = s.objectives.filter((o) => o.id !== q.id);
     s.objectives.push(makeObjective(s));

@@ -1,0 +1,19 @@
+{
+  "name": "القلعة — قلعة البقاء",
+  "short_name": "القلعة",
+  "description": "لعبة إدارة مأوى عربية بعد نهاية العالم: ابنِ الغرف، وظّف السكان، واجه الحرائق والغزاة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b100f",
+  "theme_color": "#0b100f",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

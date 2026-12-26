@@ -1423,3 +1423,170 @@ svg { display: block; }
 .dash-foot span { display: inline-flex; align-items: center; gap: 4px; }
 .dash-foot .ico { width: 13px; height: 13px; color: var(--amber); }
 .dash-foot b { color: var(--text); }
+
+/* ============================================================
+   الإصدار 3 — الأحداث القصصية، السجل، الإنجازات، المقدمة
+   ============================================================ */
+
+/* ---------------- نافذة الحدث ---------------- */
+.modal.no-x .modal-x { display: none; }
+.modal.no-x { padding-top: 6px; }
+.modal-layer.ev .modal-backdrop { pointer-events: none; }
+.ev-hero {
+  position: relative; display: grid; place-items: center; height: 92px; margin-bottom: 6px;
+  border-radius: 14px; overflow: hidden;
+  background: radial-gradient(60% 100% at 50% 20%, color-mix(in srgb, var(--c) 22%, transparent), transparent 70%),
+              linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.01));
+  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+}
+.ev-ico {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--c); background: rgba(0,0,0,.35);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), 0 0 26px color-mix(in srgb, var(--c) 30%, transparent);
+  animation: evPulse 2.6s ease-in-out infinite;
+}
+.ev-ico .ico { width: 24px; height: 24px; }
+@keyframes evPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.ev-timer { position: absolute; left: 10px; right: 10px; bottom: 8px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+.ev-timer i { display: block; height: 100%; background: var(--c); transition: width .35s linear; }
+.ev-title { font-size: 17px; font-weight: 800; margin: 8px 0 4px; }
+.ev-text { font-size: 11.5px; line-height: 1.85; color: var(--muted); margin-bottom: 12px; }
+.ev-choices { display: flex; flex-direction: column; gap: 7px; }
+.ev-choice {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 9px 12px;
+  border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.035);
+  color: var(--text); font: inherit; text-align: start; cursor: pointer;
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.ev-choice:active { background: rgba(240,182,74,.12); border-color: rgba(240,182,74,.4); transform: scale(.985); }
+.ev-choice.off { opacity: .42; cursor: not-allowed; }
+.ec-main { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.ec-main b { font-size: 12.5px; font-weight: 700; }
+.ec-main em { font-style: normal; font-size: 10px; color: var(--amber); }
+.ec-go { width: 16px; height: 16px; color: var(--faint); display: grid; place-items: center; }
+.ec-go .ico { width: 16px; height: 16px; }
+
+/* ---------------- السجل والإنجازات ---------------- */
+.rec-hero {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px;
+  border: 1px solid rgba(240,182,74,.28); background: linear-gradient(180deg, rgba(240,182,74,.1), rgba(240,182,74,.03));
+}
+.rec-badge {
+  width: 58px; height: 58px; border-radius: 50%; flex: 0 0 58px;
+  display: flex; align-items: center; justify-content: center; gap: 1px;
+  font-family: Rajdhani, sans-serif; font-weight: 700; font-size: 19px; color: var(--amber);
+  border: 2px solid rgba(240,182,74,.45); background: rgba(0,0,0,.3); direction: ltr;
+}
+.rec-badge em { font-style: normal; font-size: 11px; color: var(--faint); }
+.rec-main { display: flex; flex-direction: column; gap: 3px; }
+.rec-main b { font-size: 13px; }
+.rec-main span { font-size: 10px; color: var(--muted); }
+.kv-l { display: inline-flex; align-items: center; gap: 6px; }
+.kv-l .ico { width: 14px; height: 14px; color: var(--amber); }
+.ach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.ach {
+  display: flex; flex-direction: column; gap: 3px; padding: 9px; border-radius: 11px;
+  border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.025);
+}
+.ach.done { border-color: rgba(84,196,138,.35); background: rgba(84,196,138,.07); }
+.ach-ico { width: 20px; height: 20px; color: var(--faint); display: grid; place-items: center; }
+.ach.done .ach-ico { color: var(--green); }
+.ach-ico .ico { width: 18px; height: 18px; }
+.ach b { font-size: 11px; font-weight: 700; }
+.ach-desc { font-size: 9px; color: var(--muted); line-height: 1.5; min-height: 2.6em; }
+.ach-bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 2px; }
+.ach-bar i { display: block; height: 100%; background: var(--green); }
+.ach:not(.done) .ach-bar i { background: var(--amber); }
+.ach-val { font-size: 9px; color: var(--faint); display: block; text-align: right; direction: ltr; }
+.ach-strip { display: flex; align-items: center; gap: 6px; }
+.ach-mini {
+  width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  border: 1px dashed rgba(255,255,255,.15); color: var(--faint);
+}
+.ach-mini.done { border-style: solid; border-color: rgba(84,196,138,.45); color: var(--green); background: rgba(84,196,138,.1); }
+.ach-mini .ico { width: 14px; height: 14px; }
+.link-btn {
+  margin-inline-start: auto; display: inline-flex; align-items: center; gap: 2px;
+  background: none; border: 0; color: var(--amber); font: inherit; font-size: 10px; cursor: pointer;
+}
+.link-btn .ico { width: 12px; height: 12px; }
+
+/* ---------------- المقدمة السينمائية ---------------- */
+.intro {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; padding: 24px 22px 30px;
+  background: radial-gradient(80% 60% at 50% 25%, #17201f, #0a0f10 70%);
+  opacity: 1; transition: opacity .4s ease;
+}
+.intro.out { opacity: 0; pointer-events: none; }
+.intro-stars, .intro-dust { position: absolute; inset: 0; pointer-events: none; }
+.intro-stars {
+  background-image:
+    radial-gradient(1.4px 1.4px at 18% 22%, rgba(255,255,255,.55), transparent),
+    radial-gradient(1.2px 1.2px at 72% 14%, rgba(255,255,255,.4), transparent),
+    radial-gradient(1.6px 1.6px at 44% 8%, rgba(255,255,255,.32), transparent),
+    radial-gradient(1.2px 1.2px at 86% 32%, rgba(255,255,255,.3), transparent),
+    radial-gradient(1.4px 1.4px at 30% 42%, rgba(255,255,255,.22), transparent),
+    radial-gradient(1.2px 1.2px at 62% 38%, rgba(255,255,255,.2), transparent);
+  opacity: .8;
+}
+.intro-dust {
+  background: radial-gradient(50% 40% at 50% 100%, rgba(201,151,63,.18), transparent 70%);
+}
+.intro-stage { position: relative; width: 100%; max-width: 420px; min-height: 300px; display: grid; }
+.intro-slide {
+  grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 10px; opacity: 0; transform: translateY(14px) scale(.98);
+  transition: opacity .5s ease, transform .5s ease; pointer-events: none;
+}
+.intro-slide.on { opacity: 1; transform: none; }
+.is-ico {
+  width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; color: var(--amber);
+  border: 1px solid rgba(240,182,74,.35); background: radial-gradient(circle, rgba(240,182,74,.14), transparent 70%);
+  box-shadow: 0 0 40px rgba(240,182,74,.18);
+}
+.is-ico .ico { width: 34px; height: 34px; }
+.intro-slide h2 { font-size: 24px; font-weight: 800; letter-spacing: 0; }
+.intro-slide p { font-size: 13px; line-height: 2; color: var(--muted); max-width: 320px; }
+.intro-dots { display: flex; gap: 6px; margin-top: 4px; }
+.intro-dots i { width: 22px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.14); transition: background .3s; }
+.intro-dots i.on { background: var(--amber); }
+.intro-next { width: 100%; max-width: 320px; margin-top: 6px; }
+.intro-skip {
+  position: absolute; top: 18px; inset-inline-start: 18px; background: none; border: 0;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 8px;
+}
+
+/* ---------------- التفضيلات ---------------- */
+html[data-text="lg"] .small, html[data-text="lg"] .kv, html[data-text="lg"] .kv b, html[data-text="lg"] .btn { font-size: 13px; }
+html[data-text="lg"] .tiny, html[data-text="lg"] .ach-desc, html[data-text="lg"] .ach-val { font-size: 11px; }
+html[data-text="lg"] .room-label { font-size: 10.5px; }
+html[data-text="lg"] .ev-text, html[data-text="lg"] .card p { font-size: 13px; }
+html[data-text="xl"] .small, html[data-text="xl"] .kv, html[data-text="xl"] .kv b, html[data-text="xl"] .btn { font-size: 14.5px; }
+html[data-text="xl"] .tiny, html[data-text="xl"] .ach-desc, html[data-text="xl"] .ach-val { font-size: 12px; }
+html[data-text="xl"] .room-label { font-size: 11.5px; }
+html[data-text="xl"] .ev-text, html[data-text="xl"] .card p { font-size: 14.5px; }
+html[data-text="xl"] .dr-main b, html[data-text="xl"] .ar-txt { font-size: 13px; }
+
+html[data-motion="low"] *,
+html[data-motion="low"] *::before,
+html[data-motion="low"] *::after {
+  animation-duration: .001s !important; animation-iteration-count: 1 !important;
+  transition-duration: .06s !important;
+}
+
+/* ---------------- اهتزاز الشاشة ---------------- */
+@keyframes qShake {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  18% { transform: translate(calc(3px * var(--shake, 1)), calc(-2px * var(--shake, 1))) rotate(-.15deg); }
+  38% { transform: translate(calc(-3px * var(--shake, 1)), calc(2px * var(--shake, 1))) rotate(.15deg); }
+  58% { transform: translate(calc(2px * var(--shake, 1)), calc(2px * var(--shake, 1))) rotate(-.1deg); }
+  78% { transform: translate(calc(-2px * var(--shake, 1)), calc(-1px * var(--shake, 1))) rotate(.1deg); }
+}
+.device.shake { animation: qShake .42s cubic-bezier(.36, .07, .19, .97) both; }
+
+/* سطر معلومات تحت زر المتابعة */
+#btnContinue { flex-direction: column; gap: 2px; }
+.bc-top { display: inline-flex; align-items: center; gap: 6px; }
+.bc-top .ico { width: 16px; height: 16px; }
+.bc-meta { font-style: normal; font-size: 10px; font-weight: 500; opacity: .72; letter-spacing: 0; }

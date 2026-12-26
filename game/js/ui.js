@@ -4,6 +4,7 @@
 
 import {
   ROOMS, ROOM_ORDER, SPECIAL, SPECIAL_MAP, ZONES, TIER_COLORS, RARITY_LABEL,
+  EVENTS, ACHIEVEMENTS, INTRO_SLIDES,
   cycleFor, workersFor, upgradeCost,
   arCount,
 } from './data.js';
@@ -138,10 +139,13 @@ export class UI {
 
   /* ============================ النوافذ ============================ */
   openModal(kind, html, opts = {}) {
+    if (kind !== 'event') this.g.eventVisible = false;
     this.modalOpen = { kind, ...opts };
     this.modalLayer.hidden = false;
     const box = document.getElementById('modalBox');
     box.classList.toggle('wide', !!opts.wide);
+    box.classList.toggle('no-x', kind === 'event');
+    this.modalLayer.classList.toggle('ev', kind === 'event');
     document.getElementById('modalBody').innerHTML = html;
     if (opts.onMount) opts.onMount();
   }
@@ -149,6 +153,10 @@ export class UI {
   closeModal() {
     if (!this.modalOpen) return;
     const wasRaid = this.modalOpen.kind === 'raid';
+    if (this.modalOpen.kind === 'event') {
+      this.g.eventVisible = false;
+      if (this.g.s.pendingEvent) { this.g.resolveEvent(-1); this.toast('اخترت الخيار الآمن', '', 'check'); }
+    }
     this.modalOpen = null;
     this.raidEls = null;
     this.modalLayer.hidden = true;
@@ -639,6 +647,177 @@ export class UI {
   }
 
   /* ============================ الاستكشاف ============================ */
+  /* ============================ الأحداث القصصية ============================ */
+  openEvent() {
+    const ev = this.g.eventDef();
+    if (!ev) return;
+    this.g.eventVisible = true;
+    this.openModal('event', this.eventHTML(), { wide: false });
+  }
+
+  refreshEvent() {
+    if (!this.modalOpen || this.modalOpen.kind !== 'event') return;
+    const s = this.g.s;
+    const ev = this.g.eventDef();
+    if (!ev) { this.closeModal(); return; }
+    const bar = document.querySelector('.ev-timer i');
+    if (bar && s.pendingEvent) {
+      const pct = Math.max(0, Math.min(100, (s.pendingEvent.t / 95) * 100));
+      bar.style.width = `${pct}%`;
+    }
+    // إعادة الرسم فقط إذا تغيّرت أهلية الخيارات (تجنّب إعادة بناء الأزرار أثناء اللمس)
+    const sig = ev.choices.map((c) => {
+      const cost = c.cost || {};
+      let ok = true;
+      if (cost.caps && s.caps < cost.caps) ok = false;
+      if (cost.food && s.res.food < cost.food) ok = false;
+      if (cost.water && s.res.water < cost.water) ok = false;
+      if (cost.power && s.res.power < cost.power) ok = false;
+      if (cost.stims && s.stims < cost.stims) ok = false;
+      if (cost.rads && s.rads < cost.rads) ok = false;
+      if (c.need && !c.need(s)) ok = false;
+      return ok ? 1 : 0;
+    }).join('');
+    if (sig !== this._evSig) {
+      this._evSig = sig;
+      document.getElementById('modalBody').innerHTML = this.eventHTML();
+    }
+  }
+
+  eventHTML() {
+    const s = this.g.s;
+    const ev = this.g.eventDef();
+    if (!ev) return '';
+    const t = Math.max(0, s.pendingEvent ? s.pendingEvent.t : 0);
+    const pct = Math.max(0, Math.min(100, (t / 95) * 100));
+    return `
+      <div class="ev-hero" style="--c:${ev.color || '#f0b64a'}">
+        <span class="ev-ico">${icon(ev.ico || 'sparkles')}</span>
+        <div class="ev-timer"><i style="width:${pct}%"></i></div>
+      </div>
+      <h2 class="ev-title">${esc(ev.title)}</h2>
+      <p class="ev-text">${esc(ev.text)}</p>
+      <div class="ev-choices">
+        ${ev.choices.map((c, i) => {
+    const cost = c.cost || {};
+    let ok = true;
+    if (cost.caps && s.caps < cost.caps) ok = false;
+    if (cost.food && s.res.food < cost.food) ok = false;
+    if (cost.water && s.res.water < cost.water) ok = false;
+    if (cost.power && s.res.power < cost.power) ok = false;
+    if (cost.stims && s.stims < cost.stims) ok = false;
+    if (cost.rads && s.rads < cost.rads) ok = false;
+    if (c.need && !c.need(s)) ok = false;
+    return `<button class="ev-choice ${ok ? '' : 'off'}" type="button" data-act="event-pick" data-i="${i}" ${ok ? '' : 'disabled'}>
+            <span class="ec-main"><b>${esc(c.label)}</b>${c.hint ? `<em>${esc(c.hint)}</em>` : ''}</span>
+            <span class="ec-go">${ok ? icon('chevronLeft') : icon('lock')}</span>
+          </button>`;
+  }).join('')}
+      </div>
+      <p class="tiny muted center" style="margin-top:8px">القرار يبقى بيدك — الوقت ينفد فتتخذ القلعة الخيار الآمن</p>`;
+  }
+
+  /* ============================ السجل والإنجازات ============================ */
+  openRecords() {
+    const render = () => this.recordsHTML();
+    this.openSheet('records', 'سجل القلعة', render(), render);
+  }
+
+  recordsHTML() {
+    const s = this.g.s;
+    const st = s.stats || {};
+    const list = this.g.achList ? this.g.achList() : [];
+    const done = list.filter((a) => a.done).length;
+    const alive = s.dwellers.filter((d) => d.state !== 'dead').length;
+    const dead = s.dwellers.filter((d) => d.state === 'dead').length;
+    const days = Math.floor(s.t / 86400);
+    const hours = Math.floor((s.t % 86400) / 3600);
+    const mins = Math.floor((s.t % 3600) / 60);
+    const playStr = days > 0
+      ? `${arCount(days, 'يوم', 'يومان', 'أيام', 'يومًا')} و${hours} ساعة`
+      : hours > 0 ? `${hours} ساعة و${mins} دقيقة` : `${arCount(mins, 'دقيقة', 'دقيقتان', 'دقائق', 'دقيقة')}`;
+    const kv = (ico, label, value) => `<div class="kv"><span class="kv-l">${icon(ico)} ${label}</span><b class="num">${value}</b></div>`;
+    return `
+      <div class="rec-hero">
+        <div class="rec-badge">${done}<em>/${list.length}</em></div>
+        <div class="rec-main"><b>الإنجازات</b><span>كل إنجاز يوثّق فصلًا من قصّة قلعتك</span></div>
+      </div>
+      <div class="card" style="margin-top:10px">
+        <div class="card-head">${icon('clipboard')}<h3>أرقام القلعة</h3></div>
+        ${kv('clock', 'وقت اللعب', playStr)}
+        ${kv('caps', 'الكابس المُحصّل', fmt(st.collectedCaps || 0))}
+        ${kv('people', 'السكان', `${alive}${dead ? ` · ${dead} فُقدوا` : ''}`)}
+        ${kv('hammer', 'غرف بُنيت', fmt(st.built || 0))}
+        ${kv('flame', 'حوادث أُخمدت', fmt(st.resolved || 0))}
+        ${kv('shield', 'غارات صُدّت', fmt(st.raidWins || 0))}
+        ${kv('compass', 'رحلات استكشاف', fmt(st.sent || 0))}
+        ${kv('clipboard', 'مهام أُنجزت', fmt(st.quests || 0))}
+        ${kv('sparkles', 'قرارات اتُّخذت', fmt(st.events || 0))}
+      </div>
+      <div class="card" style="margin-top:10px">
+        <div class="card-head">${icon('star')}<h3>الإنجازات</h3></div>
+        <div class="ach-grid">
+          ${list.map((a) => `
+            <div class="ach ${a.done ? 'done' : ''}">
+              <span class="ach-ico">${icon(a.done ? 'check' : a.ico)}</span>
+              <b>${a.name}</b>
+              <span class="ach-desc">${a.desc}</span>
+              <span class="ach-bar"><i style="width:${Math.round((a.value / a.goal) * 100)}%"></i></span>
+              <span class="ach-val num">${fmt(a.value)} / ${fmt(a.goal)}</span>
+            </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  /* ============================ المقدمة السينمائية ============================ */
+  showIntro(done) {
+    const layer = document.createElement('div');
+    layer.className = 'intro';
+    layer.id = 'introLayer';
+    const slides = INTRO_SLIDES.map((sl, i) => `
+      <section class="intro-slide ${i === 0 ? 'on' : ''}" data-slide="${i}">
+        <span class="is-ico">${icon(sl.ico)}</span>
+        <h2>${sl.title}</h2>
+        <p>${sl.text}</p>
+      </section>`).join('');
+    layer.innerHTML = `
+      <div class="intro-stars"></div>
+      <div class="intro-dust"></div>
+      <div class="intro-stage">${slides}</div>
+      <div class="intro-dots">${INTRO_SLIDES.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>
+      <button class="btn btn-primary intro-next" type="button" id="introNext">التالي</button>
+      <button class="intro-skip" type="button" id="introSkip">تخطّي</button>`;
+    document.body.appendChild(layer);
+    let idx = 0;
+    let timer = null;
+    const finish = () => {
+      clearTimeout(timer);
+      layer.classList.add('out');
+      setTimeout(() => { layer.remove(); if (done) done(); }, 420);
+    };
+    const go = () => {
+      const slidesEls = layer.querySelectorAll('.intro-slide');
+      const dots = layer.querySelectorAll('.intro-dots i');
+      if (idx >= INTRO_SLIDES.length - 1) { finish(); return; }
+      slidesEls[idx].classList.remove('on');
+      dots[idx].classList.remove('on');
+      idx += 1;
+      slidesEls[idx].classList.add('on');
+      dots[idx].classList.add('on');
+      const btn = document.getElementById('introNext');
+      if (btn) btn.textContent = idx === INTRO_SLIDES.length - 1 ? 'ابدأ البناء' : 'التالي';
+      clearTimeout(timer);
+      timer = setTimeout(go, 6200);
+    };
+    layer.addEventListener('click', (e) => {
+      const sk = e.target.closest('#introSkip');
+      if (sk) { finish(); return; }
+      go();
+    });
+    if (document.getElementById('introNext')) document.getElementById('introNext').textContent = 'التالي';
+    timer = setTimeout(go, 6200);
+  }
+
   openDashboard() {
     const render = () => this.dashboardHTML();
     this.openSheet('dashboard', 'لوحة القيادة', render(), render);
@@ -703,6 +882,14 @@ export class UI {
         <div class="dash-foot">
           <span>${icon('caps')} <b class="num">${fmt(s.caps)}</b> كابس</span>
           <span>${icon('hammer')} ${arCount(building, 'غرفة قيد الإنشاء', 'غرفتان قيد الإنشاء', 'غرف قيد الإنشاء', 'غرفة قيد الإنشاء')}</span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:10px">
+        <div class="card-head">${icon('star')}<h3>الإنجازات</h3><button class="link-btn" data-act="open-records">الكل ${icon('chevronLeft')}</button></div>
+        <div class="ach-strip">
+          ${(this.g.achList ? this.g.achList() : []).slice(0, 6).map((a) => `<span class="ach-mini ${a.done ? 'done' : ''}" title="${a.name}">${icon(a.done ? 'check' : a.ico)}</span>`).join('')}
+          <span class="tiny muted" style="margin-inline-start:auto">${(this.g.achList ? this.g.achList().filter((a) => a.done).length : 0)}/${ACHIEVEMENTS.length}</span>
         </div>
       </div>
 
@@ -951,6 +1138,18 @@ export class UI {
           <span class="small">الاهتزاز</span>
           <button class="btn btn-sm ${s.settings.haptics !== false ? '' : 'btn-ghost'}" data-act="toggle-haptics">${icon(s.settings.haptics !== false ? 'check' : 'mute')} ${s.settings.haptics !== false ? 'مفعّل' : 'مغلق'}</button>
         </div>
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+          <span class="small">الأجواء الصوتية<em class="tiny muted" style="display:block;font-style:normal">درون هادئ في الخلفية</em></span>
+          <button class="btn btn-sm ${s.settings.ambient !== false ? '' : 'btn-ghost'}" data-act="toggle-ambient">${icon(s.settings.ambient !== false ? 'check' : 'mute')} ${s.settings.ambient !== false ? 'مفعّلة' : 'مغلقة'}</button>
+        </div>
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+          <span class="small">حجم الخط</span>
+          <button class="btn btn-sm" data-act="text-size">${icon('list')} ${s.settings.textSize === 'lg' ? 'كبير' : s.settings.textSize === 'xl' ? 'كبير جدًا' : 'عادي'}</button>
+        </div>
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+          <span class="small">الحركات والتأثيرات<em class="tiny muted" style="display:block;font-style:normal">أوقفها لتوفير البطارية</em></span>
+          <button class="btn btn-sm ${s.settings.motion !== false ? '' : 'btn-ghost'}" data-act="toggle-motion">${icon(s.settings.motion !== false ? 'check' : 'mute')} ${s.settings.motion !== false ? 'مفعّلة' : 'محدودة'}</button>
+        </div>
         <div class="kv"><span>حجم المأوى</span><b>${arCount(s.floors, 'طابق واحد', 'طابقان', 'طوابق', 'طابقًا')} · ${arCount(s.rooms.filter((r) => r.built).length, 'غرفة واحدة', 'غرفتان', 'غرف', 'غرفة')}</b></div>
         <div class="kv"><span>وقت اللعب</span><b>${fmtTime(s.t)}</b></div>
         <div class="kv"><span>آخر حفظ</span><b>${(() => { const dt = new Date(s.lastSave || Date.now()); const h24 = dt.getHours(); const h12 = h24 % 12 || 12; return `<span class="num">${h12}:${String(dt.getMinutes()).padStart(2, '0')}</span> ${h24 < 12 ? 'ص' : 'م'}`; })()}</b></div>
@@ -958,11 +1157,17 @@ export class UI {
       <div class="card">
         <div class="card-head">${icon('refresh')}<h3>الحفظ</h3></div>
         <p class="small muted" style="line-height:1.6;margin-bottom:8px">تُحفظ اللعبة تلقائيًا كل بضع ثوانٍ في متصفحك، ويُحسب تقدّم الموارد أثناء غيابك (حتى 6 ساعات).</p>
-        <div class="row" style="gap:6px">
+        <div class="row" style="gap:6px;flex-wrap:wrap">
           <button class="btn btn-sm" data-act="save-now">${icon('check')} حفظ الآن</button>
           <button class="btn btn-sm" data-act="replay-tut">${icon('info')} الشرح</button>
+          <button class="btn btn-sm" data-act="replay-intro">${icon('play')} المقدمة</button>
           <button class="btn btn-danger btn-sm" data-act="reset">${icon('trash')} مأوى جديد</button>
         </div>
+      </div>
+      <div class="card">
+        <div class="card-head">${icon('star')}<h3>السجل والتطبيق</h3></div>
+        <button class="btn btn-block btn-sm" data-act="open-records" style="margin-bottom:6px">${icon('clipboard')} سجل القلعة والإنجازات (${this.g.achList ? this.g.achList().filter((a) => a.done).length : 0}/${ACHIEVEMENTS.length})</button>
+        <button class="btn btn-block btn-sm btn-ghost" data-act="install-app">${icon('play')} تثبيت اللعبة على الجهاز</button>
       </div>
       <div class="card">
         <div class="card-head">${icon('crest')}<h3>عن اللعبة</h3></div>
@@ -972,6 +1177,25 @@ export class UI {
     this.openSheet('settings', 'خيارات', render(), render);
   }
 
+  /* ============================ التفضيلات ============================ */
+  shake(strength = 1) {
+    if ((this.g.s.settings || {}).motion === false) return;
+    const el = document.querySelector('.device');
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.style.setProperty('--shake', String(strength));
+    el.classList.add('shake');
+    clearTimeout(this._shakeT);
+    this._shakeT = setTimeout(() => el.classList.remove('shake'), 460);
+  }
+
+  applyPrefs() {
+    const st = this.g.s.settings || {};
+    document.documentElement.dataset.text = st.textSize || 'md';
+    document.documentElement.dataset.motion = st.motion === false ? 'low' : 'full';
+  }
+
   /* ============================ الأحداث ============================ */
   handleEvents() {
     const s = this.g.s;
@@ -979,12 +1203,21 @@ export class UI {
       switch (e.type) {
         case 'collect': {
           audio.play('collect');
+          if (e.out && e.out.extra && e.out.extra.caps) this.r.burstAt(e.roomId);
           this.r.floatAt(e.roomId, e.label, 'good');
           if (e.out && e.out.capped) this.toast('المخزون ممتلئ — طوّر المستودع', '', 'crate');
           if (s.tutorial === 1) this.advanceTutorial(2);
           break;
         }
         case 'ready': audio.play('ready'); break;
+        case 'event': audio.play('alert'); this.haptic(25); break;
+        case 'eventDone': this.refreshModals(); break;
+        case 'ach': {
+          const a = ACHIEVEMENTS.find((x) => x.id === e.id);
+          audio.play('levelup');
+          this.toast(`إنجاز جديد: ${a ? a.name : ''}`, 'good', 'star', 3200);
+          break;
+        }
         case 'buildStart': audio.play('build'); this.toast('بدأ البناء… سيستغرق وقتًا', '', 'hammer'); break;
         case 'built': {
           audio.play('upgrade');
@@ -997,11 +1230,12 @@ export class UI {
         case 'demolished': audio.play('build'); break;
         case 'floor': audio.play('build'); this.toast('تم حفر طابق جديد', 'good', 'crate'); this.r.scrollToFloor(s.floors - 1); break;
         case 'rushOk': audio.play('claim'); this.r.pulseRoom(e.roomId); this.toast('نجح التسريع!', 'good', 'bolt', 1800); break;
-        case 'rushFail': audio.play('fire'); this.r.pulseRoom(e.roomId); this.toast('فشل التسريع — اندلع حريق!', 'bad', 'flame'); break;
+        case 'rushFail': audio.play('fire'); this.r.pulseRoom(e.roomId); this.shake(1.2); this.toast('فشل التسريع — اندلع حريق!', 'bad', 'flame'); break;
         case 'incident': {
           audio.play('alarm');
           this.haptic(60);
           this.r.pulseRoom(e.roomId);
+          this.shake(1);
           const room = getRoom(s, e.roomId);
           const def = INCIDENTS_LABEL[e.kind] || 'حادث';
           this.toast(`${def} في ${room ? ROOMS[room.type].short : ''}!`, 'bad', e.kind === 'fire' ? 'flame' : e.kind === 'roach' ? 'bug' : 'rad', 3200);
@@ -1010,6 +1244,7 @@ export class UI {
         case 'resolved': audio.play('claim'); this.toast('تم إخماد الحادث', 'good', 'check'); break;
         case 'raidStart':
           audio.play('raid');
+          this.shake(1.4);
           this.haptic([30, 60, 30]);
           this.openRaid();
           break;
@@ -1407,6 +1642,52 @@ export class UI {
         else { audio.play('claim'); this.toast(`${best.name} انضم إلى ${def.name}`, 'good', 'people', 1900); this.refreshSheet(); }
         break;
       }
+      case 'event-pick': {
+        const idx = Number(d.i);
+        const res = g.resolveEvent(idx);
+        if (!res.ok) { this.toast(res.msg || 'تعذّر', 'bad'); this.refreshEvent(); break; }
+        audio.play('claim');
+        this.modalOpen = null;
+        this.modalLayer.hidden = true;
+        document.getElementById('modalBody').innerHTML = '';
+        g.eventVisible = false;
+        this.toast(res.msg || 'تم اتخاذ القرار', 'good', 'check', 3000);
+        break;
+      }
+      case 'open-records': this.openRecords(); break;
+      case 'replay-intro': this.closeSheet(); setTimeout(() => this.showIntro(() => this.advanceTutorial(this.g.s.tutorial)), 200); break;
+      case 'text-size': {
+        const order = ['md', 'lg', 'xl'];
+        const cur = order.indexOf(s.settings.textSize || 'md');
+        s.settings.textSize = order[(cur + 1) % order.length];
+        this.applyPrefs();
+        this.toast(`حجم الخط: ${s.settings.textSize === 'md' ? 'عادي' : s.settings.textSize === 'lg' ? 'كبير' : 'كبير جدًا'}`, '', 'list');
+        this.refreshSheet();
+        break;
+      }
+      case 'toggle-ambient': {
+        s.settings.ambient = s.settings.ambient === false;
+        audio.setAmbient(s.settings.ambient && s.settings.sound !== false);
+        this.toast(s.settings.ambient ? 'الأجواء الصوتية مفعّلة' : 'الأجواء الصوتية مغلقة', '', 'sound');
+        this.refreshSheet();
+        break;
+      }
+      case 'toggle-motion': {
+        s.settings.motion = !s.settings.motion;
+        this.applyPrefs();
+        this.toast(s.settings.motion ? 'الحركة مفعّلة' : 'تم تقليل الحركة', '', 'sparkles');
+        this.refreshSheet();
+        break;
+      }
+      case 'install-app': {
+        if (this.installPrompt) {
+          this.installPrompt.prompt();
+          this.installPrompt.userChoice.finally(() => { this.installPrompt = null; this.refreshSheet(); });
+        } else {
+          this.toast('افتح قائمة المتصفح واختر «تثبيت التطبيق»', '', 'info');
+        }
+        break;
+      }
       case 'auto-assign-all': {
         let n = 0;
         s.dwellers.filter((x) => x.state === 'idle' || x.state === 'hurt').forEach((dw) => {
@@ -1647,6 +1928,12 @@ export class UI {
       expBadge.hidden = pend <= 0;
       expBadge.textContent = pend;
     }
+
+    // الأحداث القصصية تفتح نفسها حين لا يكون هناك ما يحجبها
+    const pev = this.g.s.pendingEvent;
+    if (pev && !this.modalOpen && !this.open) this.openEvent();
+    else if (pev && this.modalOpen && this.modalOpen.kind === 'event' && this.refreshTimer === 0) this.refreshEvent();
+    else if (!pev && this.modalOpen && this.modalOpen.kind === 'event') this.closeModal();
 
     if (this.alertTimer > 1.4) { this.alertTimer = 0; this.renderBanners(); }
   }

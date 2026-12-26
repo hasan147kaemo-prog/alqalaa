@@ -4,10 +4,12 @@
 
 class AudioEngine {
   constructor() {
+    this.ambient = null;
     this.ctx = null;
     this.master = null;
     this.muted = false;
     this.noiseBuf = null;
+    this.ambientOn = true;
   }
 
   init() {
@@ -22,6 +24,7 @@ class AudioEngine {
     this.master.gain.value = this.muted ? 0 : 0.5;
     this.master.connect(this.ctx.destination);
     this.noiseBuf = this._noise();
+    if (this.ambientOn && !this.muted) this.startAmbient();
   }
 
   _noise() {
@@ -35,6 +38,14 @@ class AudioEngine {
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.value = m ? 0 : 0.5;
+    if (m) this.stopAmbient();
+    else if (this.ambientOn) this.startAmbient();
+  }
+
+  setAmbient(on) {
+    this.ambientOn = !!on;
+    if (this.ambientOn && !this.muted) this.startAmbient();
+    else this.stopAmbient();
   }
 
   _tone({ freq = 440, dur = 0.15, type = 'sine', gain = 0.2, slide = 0, delay = 0, attack = 0.008 }) {
@@ -68,6 +79,46 @@ class AudioEngine {
     src.connect(flt).connect(g).connect(this.master);
     src.start(t0);
     src.stop(t0 + dur + 0.05);
+  }
+
+  /* موسيقى محيطة خفيفة: درون منخفض + تنفّس بطيء */
+  startAmbient() {
+    if (!this.ctx || this.ambient) return;
+    try {
+      const ctx = this.ctx;
+      const master = ctx.createGain();
+      master.gain.value = 0;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 420;
+      const o1 = ctx.createOscillator();
+      o1.type = 'sine'; o1.frequency.value = 55;
+      const o2 = ctx.createOscillator();
+      o2.type = 'triangle'; o2.frequency.value = 82.4; o2.detune.value = -6;
+      const o3 = ctx.createOscillator();
+      o3.type = 'sine'; o3.frequency.value = 110; o3.detune.value = 4;
+      const g2 = ctx.createGain(); g2.gain.value = 0.35;
+      const g3 = ctx.createGain(); g3.gain.value = 0.18;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine'; lfo.frequency.value = 0.06;
+      const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.012;
+      lfo.connect(lfoGain).connect(master.gain);
+      o1.connect(master); o2.connect(g2).connect(master); o3.connect(g3).connect(master);
+      master.connect(filter).connect(ctx.destination);
+      o1.start(); o2.start(); o3.start(); lfo.start();
+      master.gain.setTargetAtTime(0.03, ctx.currentTime, 3);
+      this.ambient = { master, nodes: [o1, o2, o3, lfo] };
+    } catch (e) { /* ignore */ }
+  }
+
+  stopAmbient() {
+    const a = this.ambient;
+    if (!a || !this.ctx) { this.ambient = null; return; }
+    try {
+      a.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.6);
+      setTimeout(() => { a.nodes.forEach((n) => { try { n.stop(); } catch (e) {} }); }, 1200);
+    } catch (e) { /* ignore */ }
+    this.ambient = null;
   }
 
   play(name) {
@@ -123,6 +174,10 @@ class AudioEngine {
         break;
       case 'open':
         this._tone({ freq: 400, dur: 0.3, type: 'triangle', gain: 0.08, slide: 300 });
+        break;
+      case 'alert':
+        this._tone({ freq: 664, dur: 0.12, type: 'sine', gain: 0.085 });
+        this._tone({ freq: 498, dur: 0.2, type: 'sine', gain: 0.075, delay: 0.11 });
         break;
       case 'claim':
         this._tone({ freq: 660, dur: 0.14, type: 'square', gain: 0.08 });

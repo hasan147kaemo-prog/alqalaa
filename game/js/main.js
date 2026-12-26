@@ -90,8 +90,16 @@ function normalizeState(s) {
   if (s.settings.sound === undefined) s.settings.sound = true;
   if (s.settings.autoCollect === undefined) s.settings.autoCollect = false;
   if (s.settings.haptics === undefined) s.settings.haptics = true;
+  if (!s.settings.textSize) s.settings.textSize = 'md';
+  if (s.settings.motion === undefined) s.settings.motion = true;
+  if (s.settings.ambient === undefined) s.settings.ambient = true;
+  if (!s.eventLog || !Array.isArray(s.eventLog)) s.eventLog = [];
+  if (!s.ach || typeof s.ach !== 'object') s.ach = {};
+  if (!Number.isFinite(s.eventCd)) s.eventCd = 210;
+  if (s.pendingEvent === undefined) s.pendingEvent = null;
   s.stats = s.stats || {};
-  ['collected', 'built', 'rushes', 'incidents', 'raids', 'explored', 'levels', 'sent'].forEach((k) => {
+  ['collected', 'built', 'rushes', 'incidents', 'raids', 'explored', 'levels', 'sent',
+    'collectedCaps', 'resolved', 'raidWins', 'quests', 'events'].forEach((k) => {
     if (!Number.isFinite(s.stats[k])) s.stats[k] = 0;
   });
   s.timers = s.timers || {};
@@ -150,11 +158,13 @@ function showShell() {
 function startGame(state, { offline = false } = {}) {
   game = new Game(state);
   audio.setMuted(!state.settings.sound);
+  audio.setAmbient(state.settings.ambient !== false && state.settings.sound !== false);
   renderer = new Renderer(game, refs);
   ui = new UI(game, renderer, refs);
   ui.onSave = save;
   ui.onReset = resetGame;
   ui.bind();
+  ui.applyPrefs();
   renderer.build();
   renderer.updateHud();
   showShell();
@@ -167,6 +177,9 @@ function startGame(state, { offline = false } = {}) {
         // استبدال أي نوافذ أحداث قديمة بتقرير الغياب
         if (ui.modalOpen) ui.closeModal();
         setTimeout(() => ui.showOfflineReport(rep), 420);
+        if (rep.ach && rep.ach.length) {
+          setTimeout(() => ui.toast(rep.ach.length === 1 ? 'إنجاز جديد أثناء غيابك!' : `${rep.ach.length} إنجازات جديدة أثناء غيابك!`, 'good', 'star', 3400), 1500);
+        }
       }
     }
   }
@@ -218,7 +231,14 @@ function startLoop() {
 
 /* ------------------------------ الشاشة الأولى ------------------------------ */
 function syncBoot() {
-  refs.btnContinue.hidden = !hasSave();
+  const save = readSave();
+  refs.btnContinue.hidden = !save;
+  if (save) {
+    const alive = save.dwellers.filter((d) => d.state !== 'dead').length;
+    refs.btnContinue.innerHTML = `<span class="bc-top"><span data-ico="play"></span><span>متابعة الرحلة</span></span>
+      <i class="bc-meta num">${Math.round(save.caps).toLocaleString('en-US')} كابس · ${alive} سكان · ${save.floors} طوابق</i>`;
+    hydrateIcons(refs.btnContinue);
+  }
   refs.bootTip.textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   paintSoundButton();
   refs.btnNew.classList.toggle('btn-primary', !hasSave());
@@ -262,7 +282,26 @@ refs.btnNew.addEventListener('click', () => {
   const state = createState();
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
   startGame(state);
+  let seenIntro = false;
+  try { seenIntro = localStorage.getItem('alqalaa_intro_seen') === '1'; } catch (e) { seenIntro = false; }
+  if (ui && !seenIntro) {
+    try { localStorage.setItem('alqalaa_intro_seen', '1'); } catch (e) { /* ignore */ }
+    ui.showIntro();
+  }
 });
+
+// تثبيت التطبيق (PWA)
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  if (ui) { ui.installPrompt = e; ui.refreshSheet && ui.refreshSheet(); }
+});
+
+// تسجيل عامل الخدمة للعمل دون اتصال
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => { /* بيئة معاينة محمية */ });
+  });
+}
 
 refs.btnContinue.addEventListener('click', () => {
   audio.init();

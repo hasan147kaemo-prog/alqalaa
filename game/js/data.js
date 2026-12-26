@@ -221,3 +221,112 @@ export const HINTS_BUILD = [
 ];
 
 export const RARITY_LABEL = ['', 'عادي', 'جيد', 'نادر', 'أسطوري'];
+
+/* ------------------------------------------------------------------
+   الأحداث القصصية (قرارات اللاعب)
+   effect: { caps, power, food, water, stims, rads, happy, recruit, item:{kind,tier}, msg }
+   يمكن أن يكون effect دالة (s) => effect لعواقب عشوائية.
+   ------------------------------------------------------------------ */
+export const EVENTS = [
+  {
+    id: 'trader', ico: 'crate', color: '#f0b64a', weight: 4, title: 'قافلة تاجر',
+    text: 'تاجر متجوّل يطرق باب القلعة، خلفه عربة محمّلة بالعتاد القديم. يقول إنه يقبل المقايضة… أو الكابس.',
+    choices: [
+      { label: 'اشترِ سلاحًا قديمًا', hint: '220 كابس', cost: { caps: 220 }, need: (s) => s.caps >= 220, effect: { item: { kind: 'weapon', tier: 3 }, happy: 2, msg: 'صفقة رابحة — سلاح من الطبقة الثالثة بيدك الآن' } },
+      { label: 'بِع له 30 طعامًا', hint: 'طعام −30', cost: { food: 30 }, need: (s) => s.res.food >= 30, effect: { caps: 190, msg: 'مضى التاجر وفي جيبك 190 كابس' } },
+      { label: 'اعتذر بلطف', hint: 'بلا تكلفة', effect: { happy: 3, msg: 'مضى التاجر… وبقي الاحترام بين الناس' } },
+    ],
+  },
+  {
+    id: 'survivor', ico: 'userPlus', color: '#7fd3a0', weight: 4, title: 'ناجٍ على الباب',
+    text: 'رجل منهك يقف عند البوابة، جرحه ينزف، ويطلب ملجأً. الطعام والماء محدودان… والقلب ليس حجرًا.',
+    choices: [
+      { label: 'افتح الباب واستقبله', hint: 'طعام −20 · ماء −20', cost: { food: 20, water: 20 }, need: (s) => s.res.food >= 20 && s.res.water >= 20, effect: { recruit: true, happy: 5, msg: 'دخل الناجي… وأصبح واحدًا منكم' } },
+      { label: 'أعطه حقنة وطعامًا للطريق', hint: 'حقنة −1', cost: { stims: 1 }, need: (s) => s.stims >= 1, effect: { caps: 140, happy: 6, msg: 'شكرك وغادر… وترك وراءه كابسًا كان يخفيها' } },
+      { label: 'أغلق الباب', hint: 'بلا تكلفة', effect: { happy: -6, msg: 'أُغلق الباب. الصمت في القلعة أعمق الليلة' } },
+    ],
+  },
+  {
+    id: 'signal', ico: 'radio', color: '#c08ce0', weight: 3, title: 'إشارة راديو',
+    text: 'التقطت غرفة الراديو بثًّا متقطعًا: صوت امرأة تكرّر إحداثيات مستودع مهجور… ثم ينقطع الصوت.',
+    choices: [
+      { label: 'أرسل فريقًا للتحقق', hint: 'طعام −25 · ماء −15', cost: { food: 25, water: 15 }, need: (s) => s.res.food >= 25 && s.res.water >= 15, effect: (s) => (Math.random() < 0.65
+        ? { item: { kind: 'weapon', tier: 4 }, caps: 130, msg: 'المستودع حقيقي — سلاح أسطوري و130 كابس!' }
+        : { happy: -3, msg: 'كان فخًّا… عاد الفريق خالي اليدين ومتعبًا' }) },
+      { label: 'سجّل الإحداثيات فقط', hint: 'بلا تكلفة', effect: { happy: 1, msg: 'دوّنت الإحداثيات في السجل، ربما في يوم آخر' } },
+      { label: 'أطفئ الراديو', hint: 'بلا تكلفة', effect: { msg: 'أُطفئ الراديو. عاد الصمت' } },
+    ],
+  },
+  {
+    id: 'reactor', ico: 'bolt', color: '#ff8a4c', weight: 3, title: 'تسريب في المفاعل',
+    text: 'أجهزة الإنذار تصرخ: تسريب في دارة المفاعل. إصلاحه الآن مكلف، وتأجيله يستهلك الطاقة.',
+    choices: [
+      { label: 'إصلاح فوري بقطع غيار', hint: '300 كابس', cost: { caps: 300 }, need: (s) => s.caps >= 300, effect: { power: 45, happy: 3, msg: 'أُصلح المفاعل — عادت الطاقة تتدفق' } },
+      { label: 'وزّع الأقنعة وانتظر', hint: '120 كابس', cost: { caps: 120 }, need: (s) => s.caps >= 120, effect: { power: -8, happy: 1, msg: 'حدّدت الضرر… لكن الطاقة تتراجع قليلًا' } },
+      { label: 'تجاهل الإنذار', hint: 'بلا تكلفة', effect: { power: -25, happy: -5, msg: 'استمر التسريب — الطاقة والسعادة في انخفاض' } },
+    ],
+  },
+  {
+    id: 'storm', ico: 'drop', color: '#9fc6ec', weight: 3, title: 'عاصفة رملية',
+    text: 'جدار من الغبار يزحف نحو القلعة. المصاريع تصمد، لكن إغلاقها يستهلك من مخزون الطاقة.',
+    choices: [
+      { label: 'أغلق المصاريع', hint: 'طاقة −30', cost: { power: 30 }, need: (s) => s.res.power >= 30, effect: { happy: 2, msg: 'صمدت القلعة — العاصفة مرّت بلا خسائر' } },
+      { label: 'وزّع أقنعة على السطوح', hint: '120 كابس', cost: { caps: 120 }, need: (s) => s.caps >= 120, effect: { water: -6, happy: 5, msg: 'الجميع بأمان… وكسبت ولاءهم' } },
+      { label: 'واصل العمل كالمعتاد', hint: 'بلا تكلفة', effect: { water: -22, food: -14, happy: -4, msg: 'تسرّبت الرمال إلى الخزانات — خسائر في الماء والطعام' } },
+    ],
+  },
+  {
+    id: 'child', ico: 'heart', color: '#f0a5b8', weight: 2, title: 'طفل يبحث عن والده',
+    text: 'طفلة صغيرة تنتظر خارج البوابة، تصف والدها بأنه «ذهب إلى الأعلى ولم يعد».',
+    choices: [
+      { label: 'أرسل فريق بحث', hint: 'طعام −30 · ماء −20', cost: { food: 30, water: 20 }, need: (s) => s.res.food >= 30 && s.res.water >= 20, effect: { caps: 90, happy: 8, msg: 'عاد الفريق بأخبار… وكسبت القلعة قلبًا كبيرًا' } },
+      { label: 'آوها في القلعة', hint: 'طعام −15', cost: { food: 15 }, need: (s) => s.res.food >= 15, effect: { recruit: true, happy: 4, msg: 'صارت الطفلة فردًا من العائلة' } },
+      { label: 'أرشدها إلى الطريق', hint: 'بلا تكلفة', effect: { happy: -3, msg: 'مشت الطفلة نحو الغبار… وثقل في القلب' } },
+    ],
+  },
+  {
+    id: 'tailor', ico: 'shirt', color: '#a5d66b', weight: 2, title: 'خيّاط متجوّل',
+    text: 'خيّاط ماهر يعرض بذلة واقية من الألياف القديمة. يقول إنها ترفع قدرة من يرتديها.',
+    choices: [
+      { label: 'اشترِ بذلة واقية', hint: '180 كابس', cost: { caps: 180 }, need: (s) => s.caps >= 180, effect: { item: { kind: 'outfit', tier: 3 }, msg: 'بذلة واقية بطبقة ثالثة في مخزنك' } },
+      { label: 'أصلح أزياءك القديمة', hint: '60 كابس', cost: { caps: 60 }, need: (s) => s.caps >= 60, effect: { happy: 4, msg: 'أزياء مرمّمة… ومعنويات أعلى' } },
+      { label: 'شكره وودّعه', hint: 'بلا تكلفة', effect: { msg: 'حمل الخيّاط أدواته ومضى' } },
+    ],
+  },
+  {
+    id: 'medic', ico: 'stim', color: '#ff9c7a', weight: 2, title: 'بائع أدوية',
+    text: 'امرأة تحمل حقيبة معدنية: «حقن ومضادات إشعاع… سعرها غالٍ هذه الأيام».',
+    choices: [
+      { label: 'اشترِ 3 حقن', hint: '250 كابس', cost: { caps: 250 }, need: (s) => s.caps >= 250, effect: { stims: 3, msg: 'ثلاث حقن جديدة في خزانة العيادة' } },
+      { label: 'بِع لها مضادي إشعاع', hint: 'مضاد −2', cost: { rads: 2 }, need: (s) => s.rads >= 2, effect: { caps: 130, msg: 'مقايضة عادلة — 130 كابس' } },
+      { label: 'شكرًا، لا حاجة', hint: 'بلا تكلفة', effect: { msg: 'مضت البائعة إلى قلعة أخرى' } },
+    ],
+  },
+];
+
+/* ------------------------------------------------------------------
+   الإنجازات
+   ------------------------------------------------------------------ */
+export const ACHIEVEMENTS = [
+  { id: 'caps100', name: 'أول حصاد', desc: 'اجمع 100 كابس من الغرف', ico: 'caps', goal: 100, get: (s) => s.stats.collectedCaps || 0 },
+  { id: 'caps5k', name: 'خزينة القلعة', desc: 'اجمع 5,000 كابس', ico: 'crate', goal: 5000, get: (s) => s.stats.collectedCaps || 0 },
+  { id: 'build5', name: 'مِعمار', desc: 'ابنِ 5 غرف', ico: 'hammer', goal: 5, get: (s) => s.stats.built || 0 },
+  { id: 'build12', name: 'مدينة تحت الأرض', desc: 'ابنِ 12 غرفة', ico: 'crest', goal: 12, get: (s) => s.stats.built || 0 },
+  { id: 'pop6', name: 'عائلة', desc: '6 سكان على قيد الحياة', ico: 'people', goal: 6, get: (s) => s.dwellers.filter((d) => d.state !== 'dead').length },
+  { id: 'pop10', name: 'مأوى عامر', desc: '10 سكان على قيد الحياة', ico: 'people', goal: 10, get: (s) => s.dwellers.filter((d) => d.state !== 'dead').length },
+  { id: 'raid3', name: 'صامد', desc: 'اصدّ 3 غارات', ico: 'shield', goal: 3, get: (s) => s.stats.raidWins || 0 },
+  { id: 'fire5', name: 'مُطفئ الحرائق', desc: 'أخمد 5 حوادث', ico: 'flame', goal: 5, get: (s) => s.stats.resolved || 0 },
+  { id: 'exp3', name: 'مستكشف', desc: 'أرسل 3 مستكشفين', ico: 'compass', goal: 3, get: (s) => s.stats.sent || 0 },
+  { id: 'lvl3', name: 'أعلى المستويات', desc: 'ارفع 3 غرف إلى المستوى الثالث', ico: 'upgrade', goal: 3, get: (s) => s.rooms.filter((r) => r.level >= 3).length },
+  { id: 'quest3', name: 'منجز المهام', desc: 'أكمل 3 مهام', ico: 'clipboard', goal: 3, get: (s) => s.stats.quests || 0 },
+  { id: 'day1', name: 'يوم في القلعة', desc: 'العب 24 ساعة داخلية', ico: 'clock', goal: 86400, get: (s) => s.t },
+];
+
+/* ------------------------------------------------------------------
+   المقدمة السينمائية
+   ------------------------------------------------------------------ */
+export const INTRO_SLIDES = [
+  { ico: 'crest', title: 'العالم انتهى', text: 'بعد الحرب… غبار لا ينتهي، ومدن صامتة، وسماء لا تعرف الشمس.' },
+  { ico: 'door', title: 'بقي باب واحد', text: 'تحت الأرض، صمدت قلعة من الفولاذ. مناخها يعمل… ومخزونها يكفي لأشهر.' },
+  { ico: 'people', title: 'وأنت الآن مسؤول', text: 'سكان ينتظرون قرارك، غرف تحتاج عمالًا، وخارج الباب… لا شيء آمن. ابنِ. وسّع. اصمد.' },
+];

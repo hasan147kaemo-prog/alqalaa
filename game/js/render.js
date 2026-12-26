@@ -828,6 +828,13 @@ export class Renderer {
     setTimeout(() => n.remove(), 1100);
   }
 
+  burstAt(roomId, color = '#f0c34a') {
+    const el = this.roomEls.get(roomId);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    this.burst(r.left + r.width / 2, r.top + r.height / 2, color);
+  }
+
   burst(x, y, color = '#f0c34a') {
     const layer = document.getElementById('fxLayer');
     for (let i = 0; i < 8; i++) {
